@@ -43,6 +43,7 @@ There is no lint/typecheck/format script. `npm run build` currently outputs
 | Path | Purpose |
 | --- | --- |
 | `index.js` | CLI entry point: option parsing, config file read/write, calls `main()`. |
+| `src/options.js` | Centralized CLI option parsing, validation, `CLI > config > defaults` merging, and summary formatting. |
 | `src/cli.js` | Orchestration: changed files, test selection, Jest invocation, lcov reporting. |
 | `src/api.js` | Programmatic/MCP API (`listChangedFiles`, `mapRelatedTests`, `checkChangedLineCoverage`). |
 | `src/fileUtils.js` | File classification and changed-file → test-file mapping. |
@@ -52,6 +53,7 @@ There is no lint/typecheck/format script. `npm run build` currently outputs
 | `src/engines/jestEngine.js` | Opt-in `smart` mode engine: flag validation, worker orchestration, project narrowing, `--explain` shaping. |
 | `src/engines/jestLoader.cjs` | Project-local Jest 29/30 package resolver (npm/yarn/pnpm) with leak guard and realpath normalization. |
 | `src/engines/jestWorker.cjs` | Isolated CommonJS subprocess running Jest `readConfigs`, `Runtime.createContext`, `DependencyResolver`, `SearchSource`, and `SnapshotResolver`. |
+| `src/options.test.js` | Unit tests for `src/options.js` parsers, precedence, warnings, and summary formatting. |
 | `src/cli.test.js` | Tests for lcov parsing, changed-line classification, summaries. |
 | `src/fileUtils.test.js` | Tests for file filtering, naming conventions, import scanning. |
 | `src/engines/reverseGraph.test.js` | Unit tests for `reverseGraph.js`. |

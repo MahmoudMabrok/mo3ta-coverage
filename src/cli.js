@@ -6,6 +6,17 @@ import { verifyBaseBranchExists, verifyGitRepoExists } from './gitUtils.js';
 import jestLoader from './engines/jestLoader.cjs';
 import { resolveNativePlan } from './engines/nativeEngine.js';
 import { resolveJestPlan } from './engines/jestEngine.js';
+import {
+  getJsOnlyFiles,
+  separateSourceAndTestFiles
+} from './fileUtils.js';
+import {
+  formatOptionsSummary,
+  OPTION_DEFAULTS,
+  parseBooleanOption,
+  parseIntInRange,
+  parseLimitOption
+} from './options.js';
 
 // Set when Jest exits non-zero. `main` resets it so a later in-process call
 // does not inherit the previous failure. The CLI process still exits.
@@ -23,10 +34,6 @@ export const DEFAULT_TEST_LOG_PATH = path.join('coverage', 'mo3ta-coverage-tests
 export function resolveTestLogPath(logPath = DEFAULT_TEST_LOG_PATH, root = process.cwd()) {
   return path.resolve(root, logPath || DEFAULT_TEST_LOG_PATH);
 }
-import {
-  getJsOnlyFiles,
-  separateSourceAndTestFiles
-} from './fileUtils.js';
 
 export function main(options) {
   // A single CLI process exits after one run. Reset anyway so an in-process
@@ -37,22 +44,29 @@ export function main(options) {
     // Check if current directory is a git repository
     verifyGitRepoExists();
 
-    const BASE_BRANCH = options.base;
-    const LCOV_PATH = options.lcov;
-    const COVERAGE_LIMIT = parseFloat(options.limit);
-    const SHOW_COVERED = options.showCovered === true || options.showCovered === 'true';
-    const MODE = options.mode;
-    const DEPTH = Number.parseInt(options.depth, 10) || 2;
-    const ENGINE = MODE === 'smart' ? (options.engine || 'native') : null;
-    const DISCOVERY_WORKERS = Number.parseInt(options.discoveryWorkers, 10) || 2;
-    const EXPLAIN = options.explain === true || options.explain === 'true';
-    const FALLBACK = options.fallback || 'error';
-    const DRY_RUN = options.dryRun === true || options.dryRun === 'true';
-    const QUIET = options.quiet === true || options.quiet === 'true';
-    const CI = options.ci === true || options.ci === 'true';
+    const BASE_BRANCH = options.base || OPTION_DEFAULTS.base;
+    const LCOV_PATH = options.lcov || OPTION_DEFAULTS.lcov;
+    const COVERAGE_LIMIT = parseLimitOption(options.limit ?? OPTION_DEFAULTS.limit);
+    const SHOW_COVERED = parseBooleanOption(options.showCovered ?? OPTION_DEFAULTS.showCovered, 'showCovered');
+    const MODE = String(options.mode || OPTION_DEFAULTS.mode).toLowerCase();
+    const DEPTH = MODE === 'smart'
+      ? parseIntInRange(options.depth ?? OPTION_DEFAULTS.depth, 1, 10, 'depth')
+      : null;
+    const ENGINE = MODE === 'smart' ? (options.engine || OPTION_DEFAULTS.engine) : null;
+    const DISCOVERY_WORKERS = parseIntInRange(
+      options.discoveryWorkers ?? OPTION_DEFAULTS.discoveryWorkers,
+      1,
+      16,
+      'discoveryWorkers'
+    );
+    const EXPLAIN = parseBooleanOption(options.explain ?? OPTION_DEFAULTS.explain, 'explain');
+    const FALLBACK = options.fallback || OPTION_DEFAULTS.fallback;
+    const DRY_RUN = parseBooleanOption(options.dryRun ?? OPTION_DEFAULTS.dryRun, 'dryRun');
+    const QUIET = parseBooleanOption(options.quiet ?? OPTION_DEFAULTS.quiet, 'quiet');
+    const CI = parseBooleanOption(options.ci ?? OPTION_DEFAULTS.ci, 'ci');
     const CI_REPORT_PATH = options.ciReport
       ? path.resolve(options.ciReport)
-      : path.resolve('coverage', 'mo3ta-coverage-report.md');
+      : path.resolve(OPTION_DEFAULTS.ciReport);
     const JEST_FLAGS = parseJestArgs(options.jest);
     const FILTER = parseFilter(options.filter);
     const engineOptions = {
@@ -66,7 +80,25 @@ export function main(options) {
     // diagnostics go to stderr instead of stdout.
     const infoLog = DRY_RUN ? console.error : console.log;
 
-    infoLog(`Options:\nBase Branch: ${BASE_BRANCH} \nLCOV Path: ${LCOV_PATH} \nCoverage Limit: ${COVERAGE_LIMIT} \nShow Covered Lines: ${SHOW_COVERED} \nMode: ${MODE} \nEngine: ${ENGINE || '(n/a)'} \nDepth: ${DEPTH} \nDiscovery Workers: ${DISCOVERY_WORKERS} \nExplain: ${EXPLAIN} \nFallback: ${FALLBACK} \nDry Run: ${DRY_RUN} \nQuiet: ${QUIET} \nCI Mode: ${CI} \nJest Flags: ${JEST_FLAGS.length ? JEST_FLAGS.join(' ') : '(none)'} \nFilter: ${FILTER ? FILTER.source : '(none)'}`);
+    infoLog(formatOptionsSummary({
+      base: BASE_BRANCH,
+      lcov: LCOV_PATH,
+      limit: COVERAGE_LIMIT,
+      showCovered: SHOW_COVERED,
+      mode: MODE,
+      engine: ENGINE,
+      depth: DEPTH,
+      discoveryWorkers: DISCOVERY_WORKERS,
+      explain: EXPLAIN,
+      fallback: FALLBACK,
+      dryRun: DRY_RUN,
+      quiet: QUIET,
+      testLogPath: QUIET ? resolveTestLogPath() : null,
+      ci: CI,
+      ciReport: CI_REPORT_PATH,
+      jestFlags: JEST_FLAGS,
+      filterSource: FILTER ? FILTER.source : null
+    }));
 
     const explicitFiles = getExplicitFiles(options);
     let changedFiles;

@@ -210,21 +210,23 @@ npx mo3ta-coverage \
 | `--base <branch>` | Base branch to compare against | `origin/main` |
 | `--lcov <path>` | Path to `lcov.info` | `coverage/lcov.info` |
 | `--limit <percent>` | Minimum changed-line coverage percentage | `80` |
-| `--showCovered <bool>` | Show covered changed lines in output | `false` |
+| `--showCovered [bool]` | Show covered changed lines in output | `false` |
 | `--mode <mode>` | Execution mode: `fast`, `smart`, or `full` | `smart` |
 | `--depth <number>` | Max reverse-import depth used by `smart` (`1` or `2` recommended) | `2` |
 | `--engine <engine>` | Discovery engine for `smart` mode: `native` (default) or `jest` (opt-in) | `native` |
 | `--discoveryWorkers <number>` | Worker count for Jest HasteMap discovery (`1`–`16`, used by `--engine jest`) | `2` |
-| `--explain [bool]` | Print dependency chain explanations from changed files to selected tests (`smart` mode) | `false` |
+| `--explain [bool]` | Print dependency chain explanations from changed files to selected tests (`--engine jest`) | `false` |
 | `--fallback <policy>` | Fallback policy when `--engine jest` fails: `error` or `native` | `error` |
 | `--files <files...>` | Scan only these files instead of auto-detecting changed files (space- or comma-separated) | – |
 | `--filesFrom <path>` | Read the file list to scan from a newline-separated file | – |
 | `--jest <value>` | Extra Jest CLI flag passed through to the run, e.g. `--maxWorkers=2`. Repeatable or comma-separated | – |
 | `--filter <regex>` | Regex matched against the final list of selected spec files; only matching test files run. The full and filtered lists are both printed for validation | – |
-| `--ci <bool>` | CI mode: emit results as a markdown table and save it to a file so CI can read it without parsing logs | `false` |
+| `--ci [bool]` | CI mode: emit results as a markdown table and save it to a file so CI can read it without parsing logs | `false` |
 | `--ciReport <path>` | Where to save the CI markdown table | `coverage/mo3ta-coverage-report.md` |
 | `--quiet [bool]` | Write Jest test execution output to `coverage/mo3ta-coverage-tests.log` instead of the terminal and print the log file path | `false` |
-| `--dryRun <bool>` | Print the test files that would run (one per line) and stop, without running Jest or the coverage check | `false` |
+| `--dryRun [bool]` | Print the test files that would run (one per line) and stop, without running Jest or the coverage check | `false` |
+
+> Boolean flags (`--showCovered`, `--ci`, `--explain`, `--quiet`, `--dryRun`) can be passed bare (`--ci`) or with an explicit value (`--ci true` / `--ci false`).
 
 ## Scanning Selected Files
 

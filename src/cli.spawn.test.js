@@ -504,4 +504,74 @@ describe('CLI process behavior', () => {
     expect(result.stdout.trim()).toBe('src/a.test.js');
     expect(fs.existsSync(path.join(root, 'coverage', 'mo3ta-coverage-tests.log'))).toBe(false);
   });
+
+  it('supports bare boolean flags without swallowing following options', () => {
+    git(root, 'git init -b main -q');
+    git(root, 'git config user.email test@example.com');
+    git(root, 'git config user.name Test');
+    fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'bare-bool-repo', private: true }, null, 2));
+    fs.mkdirSync(path.join(root, 'src'));
+    fs.writeFileSync(path.join(root, 'src', 'a.js'), 'module.exports = 1;\n');
+    fs.writeFileSync(path.join(root, 'src', 'a.test.js'), "const a = require('./a');\ntest('a', () => expect(a).toBe(1));\n");
+    git(root, 'git add -A && git commit -q -m init');
+    linkFixtureNodeModules(root);
+
+    const result = runCli(root, [
+      '--ci',
+      '--showCovered',
+      '--engine=jest',
+      '--dryRun',
+      '--base', 'main',
+      '--files', 'src/a.js'
+    ]);
+
+    expect(result.status).toBe(0);
+    expect(result.stdout.trim()).toBe('src/a.test.js');
+    expect(result.stderr).toContain('Engine: jest');
+    expect(result.stderr).toContain('CI Mode: true');
+    expect(result.stderr).toContain('Show Covered Lines: true');
+    expect(result.stderr).not.toContain('Final options:');
+  });
+
+  it('rejects invalid numeric, boolean, and flag-like string values with clear errors', () => {
+    expect(runCli(root, ['--limit', '150']).stderr).toContain('Invalid limit: 150');
+    expect(runCli(root, ['--limit', 'abc']).stderr).toContain('Invalid limit: abc');
+    expect(runCli(root, ['--depth', '2.5']).stderr).toContain('Invalid depth: 2.5');
+    expect(runCli(root, ['--explain', 'maybe']).stderr).toContain('Invalid explain: maybe');
+    expect(runCli(root, ['--lcov', '--quiet']).stderr).toContain('Invalid lcov: "--quiet" looks like a CLI flag');
+  });
+
+  it('warns on stderr when --engine-jest-only flags are passed with native engine during --dryRun', () => {
+    git(root, 'git init -b main -q');
+    git(root, 'git config user.email test@example.com');
+    git(root, 'git config user.name Test');
+    fs.mkdirSync(path.join(root, 'src'));
+    fs.writeFileSync(path.join(root, 'src', 'a.js'), 'module.exports = 1;\n');
+    fs.writeFileSync(path.join(root, 'src', 'a.test.js'), 'test("a", () => expect(1).toBe(1));\n');
+    git(root, 'git add -A && git commit -q -m init');
+
+    const result = runCli(root, [
+      '--dryRun',
+      '--mode', 'smart',
+      '--engine', 'native',
+      '--discoveryWorkers', '4',
+      '--files', 'src/a.js',
+      '--base', 'main'
+    ]);
+
+    expect(result.status).toBe(0);
+    expect(result.stdout.trim()).toBe('src/a.test.js');
+    expect(result.stderr).toContain('--discoveryWorkers is only used with --engine jest');
+  });
+
+  it('validates config --filter regex and persists config --explain', () => {
+    const badFilter = runCli(root, ['config', '--filter', '(unclosed']);
+    expect(badFilter.status).toBe(1);
+    expect(badFilter.stderr).toContain('Invalid filter regex');
+    expect(fs.existsSync(path.join(root, '.mo3ta-coverage.json'))).toBe(false);
+
+    const goodConfig = runCli(root, ['config', '--explain']);
+    expect(goodConfig.status).toBe(0);
+    expect(JSON.parse(fs.readFileSync(path.join(root, '.mo3ta-coverage.json'), 'utf8')).explain).toBe(true);
+  });
 });
