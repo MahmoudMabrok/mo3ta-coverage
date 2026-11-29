@@ -1,4 +1,4 @@
-# mo3ta-coverage ![NPM Version](https://img.shields.io/npm/v/mo3ta-coverage)
+# mo3ta-coverage ![NPM Version](https://img.shields.io/npm/v/mo3ta-coverage) ![npm downloads](https://img.shields.io/npm/dt/mo3ta-coverage)
 
 ![mo3ta-coverage modes and features](docs/poster.png)
 
