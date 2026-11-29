@@ -140,8 +140,12 @@ import a module which imports the changed file.
   warning if any active project lacks `displayName`).
 - **`--runTestsByPath` execution & incompatible flags**:
   `resolveJestPlan()` builds `executionJestArgs` with
-  `--passWithNoTests --coverage --runTestsByPath ...testsToRun`, and
-  `validateJestEngineFlags()` rejects `INCOMPATIBLE_JEST_FLAGS` (such as
+  `--passWithNoTests --coverageReporters=lcovonly --coverage --runTestsByPath ...testsToRun`
+  (omitting `--coverageReporters=lcovonly` when the caller passes `--coverageReporters`).
+  All modes (`fast`, `smart`, `full`) default `--coverageReporters=lcovonly` before `--coverage`
+  so Jest writes `lcov.info` without printing its console coverage table and `yargs` array
+  parsing does not consume positional test paths. `validateJestEngineFlags()` rejects
+  `INCOMPATIBLE_JEST_FLAGS` (such as
   `--findRelatedTests`, `--watch`, `--watchAll`, `--listTests`, `--showConfig`,
   `--clearCache`, `--runTestsByPath`, `--onlyChanged`, `-o`, etc.).
 - **Error codes**:
@@ -213,6 +217,10 @@ merged in `index.js` before `main()`.
   consume it); informational messages go to stderr, including the
   before/after filter log (`dryRun` receives the filter and prints the log
   via `console.error`).
+- `--quiet [bool]` (CLI or `.mo3ta-coverage.json` `"quiet"`) redirects Jest
+  stdout/stderr in `runJest` to `coverage/mo3ta-coverage-tests.log` (via a file
+  descriptor, avoiding pipe buffer limits) and prints the resolved log file path
+  to the terminal.
 - The config subcommand writes `.mo3ta-coverage.json` in `process.cwd()`.
 - CLI options with commander defaults (`mode`, `depth`) override config unless
   you check `program.getOptionValueSource(...) === 'cli'`.

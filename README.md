@@ -223,6 +223,7 @@ npx mo3ta-coverage \
 | `--filter <regex>` | Regex matched against the final list of selected spec files; only matching test files run. The full and filtered lists are both printed for validation | – |
 | `--ci <bool>` | CI mode: emit results as a markdown table and save it to a file so CI can read it without parsing logs | `false` |
 | `--ciReport <path>` | Where to save the CI markdown table | `coverage/mo3ta-coverage-report.md` |
+| `--quiet [bool]` | Write Jest test execution output to `coverage/mo3ta-coverage-tests.log` instead of the terminal and print the log file path | `false` |
 | `--dryRun <bool>` | Print the test files that would run (one per line) and stop, without running Jest or the coverage check | `false` |
 
 ## Scanning Selected Files
@@ -265,9 +266,11 @@ mo3ta-coverage --base origin/main --jest --maxWorkers=50%
 ```
 
 The flags are appended to the arguments mo3ta-coverage already passes
-(`--coverage`, `--passWithNoTests`, and the selected test files), so they are
-handled by Jest's own argument parser. Use them for things like `--maxWorkers`,
-`--silent`, `--ci`, `--bail`, `--testTimeout`, or `--coverageDirectory`.
+(`--passWithNoTests`, `--coverageReporters=lcovonly`, `--coverage`, and the
+selected test files), so they are handled by Jest's own argument parser. Use
+them for things like `--maxWorkers`, `--silent`, `--ci`, `--bail`,
+`--testTimeout`, `--coverageDirectory`, or `--coverageReporters` (which
+replaces the default `lcovonly` reporter when passed).
 
 Jest flags that take a value work best in the `=` form (`--maxWorkers=2`). If a
 flag's value is normally separated by a space, give each token its own `--jest`:
@@ -357,6 +360,25 @@ If you use the
 [GitHub Action](https://github.com/MahmoudMabrok/mo3ta-coverage-action),
 `--ci` is enabled for you and the table is appended to the job summary
 automatically — no `run:` step needed.
+
+## Quiet Mode
+
+Pass `--quiet` (or `--quiet true`) to redirect Jest's test execution output to
+a log file (`coverage/mo3ta-coverage-tests.log`) instead of flooding the
+terminal. The CLI keeps its own progress and coverage summary on the terminal
+and prints the exact log file path so you can inspect full test output whenever
+needed:
+
+```sh
+# Redirect Jest output to coverage/mo3ta-coverage-tests.log
+mo3ta-coverage --mode smart --base origin/main --quiet
+
+# Persist quiet mode in .mo3ta-coverage.json
+mo3ta-coverage config --quiet true
+
+# Override a saved config for a single run
+mo3ta-coverage --mode smart --base origin/main --quiet false
+```
 
 ## Dry Run (list test files for other tools)
 

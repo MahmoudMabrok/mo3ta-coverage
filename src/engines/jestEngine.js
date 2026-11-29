@@ -112,6 +112,13 @@ function hasProjectSelectionFlag(jestArgs = []) {
   });
 }
 
+function hasCoverageReportersFlag(jestArgs = []) {
+  return jestArgs.some(arg => {
+    const flagName = arg.includes('=') ? arg.slice(0, arg.indexOf('=')) : arg;
+    return flagName === '--coverageReporters';
+  });
+}
+
 /**
  * Validates that `jestArgs` do not contain flags incompatible with the Jest
  * discovery engine (such as watch mode, `--findRelatedTests`, or `--listTests`).
@@ -418,8 +425,13 @@ export function resolveJestPlan({
       }
     }
 
+    const coverageReporterFlags = hasCoverageReportersFlag(effectiveArgs)
+      ? []
+      : ['--coverageReporters=lcovonly'];
+
     executionJestArgs = [
       '--passWithNoTests',
+      ...coverageReporterFlags,
       '--coverage',
       '--runTestsByPath',
       ...testsToRun,

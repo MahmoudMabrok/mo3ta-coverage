@@ -363,9 +363,39 @@ describe('resolveJestPlan and jestWorker integration with Jest 30', () => {
     expect(aliasPlan.testsToRun).toEqual(['src/alias.test.js']);
     expect(aliasPlan.jestArgs).toEqual([
       '--passWithNoTests',
+      '--coverageReporters=lcovonly',
       '--coverage',
       '--runTestsByPath',
       'src/alias.test.js'
+    ]);
+
+    const customReporterEqPlan = resolveJestPlan({
+      root,
+      files: ['src/utils/math.js'],
+      depth: 1,
+      jestArgs: ['--coverageReporters=lcov,json']
+    });
+    expect(customReporterEqPlan.jestArgs).toEqual([
+      '--passWithNoTests',
+      '--coverage',
+      '--runTestsByPath',
+      'src/alias.test.js',
+      '--coverageReporters=lcov,json'
+    ]);
+
+    const customReporterSplitPlan = resolveJestPlan({
+      root,
+      files: ['src/utils/math.js'],
+      depth: 1,
+      jestArgs: ['--coverageReporters', 'lcov']
+    });
+    expect(customReporterSplitPlan.jestArgs).toEqual([
+      '--passWithNoTests',
+      '--coverage',
+      '--runTestsByPath',
+      'src/alias.test.js',
+      '--coverageReporters',
+      'lcov'
     ]);
     expect(aliasPlan.explanation).toEqual([
       {
@@ -495,6 +525,7 @@ describe('resolveJestPlan and jestWorker integration with Jest 30', () => {
     expect(narrowedPlan.testsToRun).toEqual(['packages/unit/a.test.js']);
     expect(narrowedPlan.jestArgs).toEqual([
       '--passWithNoTests',
+      '--coverageReporters=lcovonly',
       '--coverage',
       '--runTestsByPath',
       'packages/unit/a.test.js',

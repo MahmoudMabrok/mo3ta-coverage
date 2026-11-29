@@ -6,6 +6,7 @@ import jestLoader from './engines/jestLoader.cjs';
 import {
   buildMarkdownCoverageReport,
   classifyChangedLineCoverage,
+  DEFAULT_TEST_LOG_PATH,
   dryRun,
   filterTestFiles,
   formatMissedLinesSummary,
@@ -18,6 +19,7 @@ import {
   parseLcov,
   readExplicitFilesFromFile,
   resolveJestBin,
+  resolveTestLogPath,
   resolveTestPlan,
   summarizeCoverageResult,
   writeMarkdownReport
@@ -379,7 +381,7 @@ describe('resolveTestPlan spec filter', () => {
     expect(plan.allTestsToRun).toEqual(['specs/custom-name.spec.js', 'src/example.test.js']);
     expect(plan.testsToRun).toEqual(['specs/custom-name.spec.js']);
     expect(plan.jestTargets).toEqual(['specs/custom-name.spec.js']);
-    expect(plan.jestArgs).toEqual(['--passWithNoTests', '--coverage', 'specs/custom-name.spec.js']);
+    expect(plan.jestArgs).toEqual(['--passWithNoTests', '--coverageReporters=lcovonly', '--coverage', 'specs/custom-name.spec.js']);
   });
 
   it('removes test files when the filter matches none', () => {
@@ -387,7 +389,7 @@ describe('resolveTestPlan spec filter', () => {
 
     expect(plan.allTestsToRun).toEqual(['specs/custom-name.spec.js', 'src/example.test.js']);
     expect(plan.testsToRun).toEqual([]);
-    expect(plan.jestArgs).toEqual(['--passWithNoTests', '--coverage']);
+    expect(plan.jestArgs).toEqual(['--passWithNoTests', '--coverageReporters=lcovonly', '--coverage']);
   });
 
   it('keeps the per-source "allTests" for the validation log when the filter drops everything', () => {
@@ -448,19 +450,30 @@ describe('resolveTestPlan jest flags', () => {
   it('appends extra flags to fast mode jestArgs after the test files', () => {
     const plan = resolveTestPlan(['src/example.test.js'], 'fast', 2, process.cwd(), ['--maxWorkers=2', '--silent']);
 
-    expect(plan.jestArgs).toEqual(['--passWithNoTests', '--coverage', 'src/example.test.js', '--maxWorkers=2', '--silent']);
+    expect(plan.jestArgs).toEqual(['--passWithNoTests', '--coverageReporters=lcovonly', '--coverage', 'src/example.test.js', '--maxWorkers=2', '--silent']);
   });
 
   it('appends extra flags to full mode jestArgs after the targets', () => {
     const plan = resolveTestPlan(['src/example.js', 'src/example.test.js'], 'full', 2, process.cwd(), ['--silent']);
 
-    expect(plan.jestArgs).toEqual(['--findRelatedTests', '--passWithNoTests', '--coverage', 'src/example.js', 'src/example.test.js', '--silent']);
+    expect(plan.jestArgs).toEqual(['--findRelatedTests', '--passWithNoTests', '--coverageReporters=lcovonly', '--coverage', 'src/example.js', 'src/example.test.js', '--silent']);
   });
 
   it('omits extra flags when none are provided', () => {
     const plan = resolveTestPlan(['src/example.test.js'], 'fast', 2, process.cwd());
 
-    expect(plan.jestArgs).toEqual(['--passWithNoTests', '--coverage', 'src/example.test.js']);
+    expect(plan.jestArgs).toEqual(['--passWithNoTests', '--coverageReporters=lcovonly', '--coverage', 'src/example.test.js']);
+  });
+
+  it('preserves caller --coverageReporters without injecting --coverageReporters=lcovonly across fast, smart, and full modes', () => {
+    const fastCustom = resolveTestPlan(['src/example.test.js'], 'fast', 2, process.cwd(), ['--coverageReporters=text']);
+    expect(fastCustom.jestArgs).toEqual(['--passWithNoTests', '--coverage', 'src/example.test.js', '--coverageReporters=text']);
+
+    const smartCustom = resolveTestPlan(['src/example.test.js'], 'smart', 2, process.cwd(), ['--coverageReporters', 'text']);
+    expect(smartCustom.jestArgs).toEqual(['--passWithNoTests', '--coverage', 'src/example.test.js', '--coverageReporters', 'text']);
+
+    const fullCustom = resolveTestPlan(['src/example.js', 'src/example.test.js'], 'full', 2, process.cwd(), ['--coverageReporters=lcov', '--coverageReporters=text']);
+    expect(fullCustom.jestArgs).toEqual(['--findRelatedTests', '--passWithNoTests', '--coverage', 'src/example.js', 'src/example.test.js', '--coverageReporters=lcov', '--coverageReporters=text']);
   });
 });
 
@@ -757,5 +770,24 @@ describe('jest engine CLI integration', () => {
       console.error = origError;
       exitSpy.mockRestore();
     }
+  });
+});
+
+describe('resolveTestLogPath', () => {
+  it('resolves the default test log path under the given root', () => {
+    const root = path.resolve('/tmp/mo3ta-quiet-root');
+
+    expect(DEFAULT_TEST_LOG_PATH).toBe(path.join('coverage', 'mo3ta-coverage-tests.log'));
+    expect(resolveTestLogPath(undefined, root)).toBe(
+      path.join(root, 'coverage', 'mo3ta-coverage-tests.log')
+    );
+  });
+
+  it('resolves custom relative and absolute log paths', () => {
+    const root = path.resolve('/tmp/mo3ta-quiet-root');
+    const customAbs = path.resolve('/var/log/custom-jest.log');
+
+    expect(resolveTestLogPath('logs/tests.log', root)).toBe(path.join(root, 'logs', 'tests.log'));
+    expect(resolveTestLogPath(customAbs, root)).toBe(customAbs);
   });
 });

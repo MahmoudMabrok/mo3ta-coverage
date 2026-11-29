@@ -10,6 +10,19 @@ import { resolveJestPlan } from './engines/jestEngine.js';
 // Set when Jest exits non-zero. `main` resets it so a later in-process call
 // does not inherit the previous failure. The CLI process still exits.
 let testsFailed = false;
+let lastTestLogPath = null;
+
+export const DEFAULT_TEST_LOG_PATH = path.join('coverage', 'mo3ta-coverage-tests.log');
+
+/**
+ * Resolves the log file path used when `--quiet` redirects Jest output.
+ * @param {string} [logPath]
+ * @param {string} [root]
+ * @returns {string}
+ */
+export function resolveTestLogPath(logPath = DEFAULT_TEST_LOG_PATH, root = process.cwd()) {
+  return path.resolve(root, logPath || DEFAULT_TEST_LOG_PATH);
+}
 import {
   getJsOnlyFiles,
   separateSourceAndTestFiles
@@ -19,6 +32,7 @@ export function main(options) {
   // A single CLI process exits after one run. Reset anyway so an in-process
   // caller does not inherit a failure from an earlier invocation.
   testsFailed = false;
+  lastTestLogPath = null;
   try {
     // Check if current directory is a git repository
     verifyGitRepoExists();
@@ -34,6 +48,7 @@ export function main(options) {
     const EXPLAIN = options.explain === true || options.explain === 'true';
     const FALLBACK = options.fallback || 'error';
     const DRY_RUN = options.dryRun === true || options.dryRun === 'true';
+    const QUIET = options.quiet === true || options.quiet === 'true';
     const CI = options.ci === true || options.ci === 'true';
     const CI_REPORT_PATH = options.ciReport
       ? path.resolve(options.ciReport)
@@ -51,7 +66,7 @@ export function main(options) {
     // diagnostics go to stderr instead of stdout.
     const infoLog = DRY_RUN ? console.error : console.log;
 
-    infoLog(`Options:\nBase Branch: ${BASE_BRANCH} \nLCOV Path: ${LCOV_PATH} \nCoverage Limit: ${COVERAGE_LIMIT} \nShow Covered Lines: ${SHOW_COVERED} \nMode: ${MODE} \nEngine: ${ENGINE || '(n/a)'} \nDepth: ${DEPTH} \nDiscovery Workers: ${DISCOVERY_WORKERS} \nExplain: ${EXPLAIN} \nFallback: ${FALLBACK} \nDry Run: ${DRY_RUN} \nCI Mode: ${CI} \nJest Flags: ${JEST_FLAGS.length ? JEST_FLAGS.join(' ') : '(none)'} \nFilter: ${FILTER ? FILTER.source : '(none)'}`);
+    infoLog(`Options:\nBase Branch: ${BASE_BRANCH} \nLCOV Path: ${LCOV_PATH} \nCoverage Limit: ${COVERAGE_LIMIT} \nShow Covered Lines: ${SHOW_COVERED} \nMode: ${MODE} \nEngine: ${ENGINE || '(n/a)'} \nDepth: ${DEPTH} \nDiscovery Workers: ${DISCOVERY_WORKERS} \nExplain: ${EXPLAIN} \nFallback: ${FALLBACK} \nDry Run: ${DRY_RUN} \nQuiet: ${QUIET} \nCI Mode: ${CI} \nJest Flags: ${JEST_FLAGS.length ? JEST_FLAGS.join(' ') : '(none)'} \nFilter: ${FILTER ? FILTER.source : '(none)'}`);
 
     const explicitFiles = getExplicitFiles(options);
     let changedFiles;
@@ -72,11 +87,15 @@ export function main(options) {
       return;
     }
 
-    runRelatedTests(changedFiles, MODE, DEPTH, JEST_FLAGS, FILTER, engineOptions);
+    runRelatedTests(changedFiles, MODE, DEPTH, JEST_FLAGS, FILTER, engineOptions, { quiet: QUIET });
     reportUncoveredChangedLines(changedFiles, LCOV_PATH, BASE_BRANCH, COVERAGE_LIMIT, SHOW_COVERED, CI, CI_REPORT_PATH);
 
     if (testsFailed) {
-      console.error('\n❌ Finished with test failures (see Jest output above).');
+      if (lastTestLogPath) {
+        console.error(`\n❌ Finished with test failures (see Jest output in: ${lastTestLogPath}).`);
+      } else {
+        console.error('\n❌ Finished with test failures (see Jest output above).');
+      }
       exit(1);
     }
   } catch (error) {
@@ -283,20 +302,49 @@ export function resolveJestBin(root = process.cwd()) {
   return jestLoader.resolveJestBinary(root);
 }
 
-function runJest(jestArgs) {
+function runJest(jestArgs, { quiet = false, testLogPath = DEFAULT_TEST_LOG_PATH } = {}) {
   console.log(`   Jest command: npx jest ${jestArgs.join(' ')}`);
 
   // The locally installed Jest entry point is invoked directly (no shell,
   // no npx), with an argument array, so file paths with spaces or special
   // characters can't break the invocation.
+  let logFileCreated = false;
+  let resolvedLogPath = null;
   try {
     const jestBin = resolveJestBin();
-    execFileSync(process.execPath, [jestBin, ...jestArgs], { stdio: 'inherit' });
+
+    if (quiet) {
+      resolvedLogPath = resolveTestLogPath(testLogPath);
+      fs.mkdirSync(path.dirname(resolvedLogPath), { recursive: true });
+      const fd = fs.openSync(resolvedLogPath, 'w');
+      lastTestLogPath = resolvedLogPath;
+      logFileCreated = true;
+      console.log(`🔇 Quiet mode: writing test execution output to: ${resolvedLogPath}`);
+
+      const childEnv = { ...process.env, FORCE_COLOR: '0' };
+      delete childEnv.NO_COLOR;
+
+      try {
+        execFileSync(process.execPath, [jestBin, ...jestArgs], {
+          stdio: ['ignore', fd, fd],
+          env: childEnv
+        });
+      } finally {
+        fs.closeSync(fd);
+      }
+
+      console.log(`📄 Test execution output saved to: ${resolvedLogPath}`);
+    } else {
+      execFileSync(process.execPath, [jestBin, ...jestArgs], { stdio: 'inherit' });
+    }
   } catch (err) {
     // Log and continue so the coverage report still runs and CI can
     // surface it. `main` exits non-zero at the end when this happened.
     testsFailed = true;
     console.error('❌ Tests failed:', err.message || err);
+    if (logFileCreated) {
+      console.error(`📄 Test execution output saved to: ${resolvedLogPath}`);
+    }
   }
 }
 
@@ -341,6 +389,9 @@ export function resolveTestPlan(files, mode, depth = 2, root = process.cwd(), je
     const fullExtra = filterRegex && !hasJestPathPattern(extra)
       ? [...extra, '--testPathPatterns', filterRegex.source]
       : extra;
+    const coverageReporterFlags = hasCoverageReportersFlag(extra)
+      ? []
+      : ['--coverageReporters=lcovonly'];
 
     return {
       mode,
@@ -352,7 +403,7 @@ export function resolveTestPlan(files, mode, depth = 2, root = process.cwd(), je
       allTestsToRun,
       testsToRun,
       jestTargets,
-      jestArgs: ['--findRelatedTests', '--passWithNoTests', '--coverage', ...jestTargets, ...fullExtra],
+      jestArgs: ['--findRelatedTests', '--passWithNoTests', ...coverageReporterFlags, '--coverage', ...jestTargets, ...fullExtra],
       delegatedToJest: true,
       engine: null,
       requestedEngine: null,
@@ -425,6 +476,13 @@ function hasJestPathPattern(jestArgs) {
   );
 }
 
+function hasCoverageReportersFlag(jestArgs) {
+  return jestArgs.some(arg => {
+    const flagName = arg.includes('=') ? arg.slice(0, arg.indexOf('=')) : arg;
+    return flagName === '--coverageReporters';
+  });
+}
+
 /**
  * Logs the full candidate list and the filtered list so the user can validate
  * the regex before any tests run.
@@ -462,7 +520,7 @@ function logPlanExplanations(plan, explain, log = console.error) {
   });
 }
 
-function runRelatedTests(files, mode, depth = 2, jestArgs = [], filter = null, engineOptions = {}) {
+function runRelatedTests(files, mode, depth = 2, jestArgs = [], filter = null, engineOptions = {}, runOptions = {}) {
   if (files.length === 0) {
     console.log('✅ No changed source files found.');
     exit(0);
@@ -504,7 +562,7 @@ function runRelatedTests(files, mode, depth = 2, jestArgs = [], filter = null, e
     console.log('   Files passed to Jest:');
     jestTargets.forEach(file => console.log(`     - ${file}`));
 
-    runJest(plan.jestArgs);
+    runJest(plan.jestArgs, runOptions);
     return;
   }
 
@@ -550,7 +608,7 @@ function runRelatedTests(files, mode, depth = 2, jestArgs = [], filter = null, e
     console.log(`   Source files detected: ${sourceFiles.length}`);
   }
 
-  runJest(plan.jestArgs);
+  runJest(plan.jestArgs, runOptions);
 }
 
 /**

@@ -20,6 +20,13 @@ function applyFilter(files, filterRegex) {
   return files.filter(file => filterRegex.test(file));
 }
 
+function hasCoverageReportersFlag(jestArgs = []) {
+  return jestArgs.some(arg => {
+    const flagName = arg.includes('=') ? arg.slice(0, arg.indexOf('=')) : arg;
+    return flagName === '--coverageReporters';
+  });
+}
+
 /**
  * Resolves a test execution plan using the native naming-convention and
  * filesystem import-graph engine (`fast` and `smart` modes).
@@ -81,6 +88,9 @@ export function resolveNativePlan({
 
   const allTestsToRun = Array.from(allTestFilesToRun);
   const testsToRun = applyFilter(allTestsToRun, activeFilter);
+  const coverageReporterFlags = hasCoverageReportersFlag(extra)
+    ? []
+    : ['--coverageReporters=lcovonly'];
 
   return {
     mode,
@@ -92,7 +102,7 @@ export function resolveNativePlan({
     allTestsToRun,
     testsToRun,
     jestTargets: testsToRun,
-    jestArgs: ['--passWithNoTests', '--coverage', ...testsToRun, ...extra],
+    jestArgs: ['--passWithNoTests', ...coverageReporterFlags, '--coverage', ...testsToRun, ...extra],
     delegatedToJest: false,
     engine: mode === 'smart' ? 'native' : null,
     requestedEngine: mode === 'smart' ? 'native' : null,

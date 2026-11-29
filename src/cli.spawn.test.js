@@ -338,9 +338,170 @@ describe('CLI process behavior', () => {
     ]);
 
     expect(result.status).toBe(0);
+    expect(result.stdout).toContain('--coverageReporters=lcovonly');
     expect(result.stdout).toContain('--runTestsByPath');
     expect(result.stdout).toContain('specs/math.spec.js');
     expect(result.stdout).toContain('smart (jest engine, depth ≤ 2, Jest 30.');
     expect(result.stdout).toContain('Overall coverage for all changed lines: 100.00%');
+    expect(result.stdout).not.toContain('% Stmts');
+    expect(result.stderr).not.toContain('% Stmts');
+  });
+
+  it('lists --quiet [bool] and its example in --help', () => {
+    const result = runCli(root, ['--help']);
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('--quiet [bool]');
+    expect(result.stdout).toContain('--mode smart --base origin/main --quiet');
+  });
+
+  it('persists --quiet in config and rejects invalid values', () => {
+    const enabled = runCli(root, ['config', '--quiet']);
+    expect(enabled.status).toBe(0);
+    expect(JSON.parse(fs.readFileSync(path.join(root, '.mo3ta-coverage.json'), 'utf8')).quiet).toBe(true);
+
+    const disabled = runCli(root, ['config', '--quiet', 'false']);
+    expect(disabled.status).toBe(0);
+    expect(JSON.parse(fs.readFileSync(path.join(root, '.mo3ta-coverage.json'), 'utf8')).quiet).toBe(false);
+
+    const reenabled = runCli(root, ['config', '--quiet', 'true']);
+    expect(reenabled.status).toBe(0);
+    expect(JSON.parse(fs.readFileSync(path.join(root, '.mo3ta-coverage.json'), 'utf8')).quiet).toBe(true);
+
+    const invalid = runCli(root, ['config', '--quiet', 'maybe']);
+    expect(invalid.status).toBe(1);
+    expect(invalid.stderr).toContain('Invalid quiet: maybe. Expected true or false.');
+  });
+
+  it('redirects Jest output to a log file and prints its path on passing runs with --quiet', () => {
+    git(root, 'git init -b main -q');
+    git(root, 'git config user.email test@example.com');
+    git(root, 'git config user.name Test');
+    fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'quiet-pass-repo', private: true }, null, 2));
+    fs.mkdirSync(path.join(root, 'src'));
+    fs.writeFileSync(path.join(root, 'src', 'a.js'), 'exports.add = (a, b) => a + b;\n');
+    fs.writeFileSync(
+      path.join(root, 'src', 'a.test.js'),
+      "const { add } = require('./a');\ntest('adds', () => { console.log('NOISY_TEST_OUTPUT_MARKER'); expect(add(1, 2)).toBe(3); });\n"
+    );
+    git(root, 'git add -A && git commit -q -m init');
+    git(root, 'git checkout -q -b feature');
+
+    fs.writeFileSync(
+      path.join(root, 'src', 'a.js'),
+      'exports.add = (a, b) => a + b;\nexports.sub = (a, b) => a - b;\n'
+    );
+    fs.writeFileSync(
+      path.join(root, 'src', 'a.test.js'),
+      "const { add, sub } = require('./a');\ntest('adds and subs', () => { console.log('NOISY_TEST_OUTPUT_MARKER'); expect(add(1, 2)).toBe(3); expect(sub(5, 2)).toBe(3); });\n"
+    );
+
+    linkFixtureNodeModules(root);
+
+    const result = runCli(root, ['--quiet', '--base', 'main', '--mode', 'fast', '--limit', '100']);
+    const expectedLogRel = path.join('coverage', 'mo3ta-coverage-tests.log');
+    const logPath = path.join(root, expectedLogRel);
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).not.toContain('NOISY_TEST_OUTPUT_MARKER');
+    expect(result.stderr).not.toContain('NOISY_TEST_OUTPUT_MARKER');
+    expect(result.stdout).not.toContain('Test Suites:');
+    expect(result.stderr).not.toContain('Test Suites:');
+    expect(result.stdout).toContain(expectedLogRel);
+    expect(result.stdout).toContain('Test execution output saved to:');
+    expect(result.stdout).toContain('Overall coverage for all changed lines: 100.00%');
+
+    expect(fs.existsSync(logPath)).toBe(true);
+    const logContent = fs.readFileSync(logPath, 'utf8');
+    expect(logContent).toContain('NOISY_TEST_OUTPUT_MARKER');
+    expect(logContent).toContain('Test Suites:');
+  });
+
+  it('saves Jest output to the log file and points to it on failing runs with --quiet true', () => {
+    git(root, 'git init -b main -q');
+    git(root, 'git config user.email test@example.com');
+    git(root, 'git config user.name Test');
+    fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'quiet-fail-repo', private: true }, null, 2));
+    fs.mkdirSync(path.join(root, 'src'));
+    fs.writeFileSync(path.join(root, 'src', 'a.js'), 'exports.add = (a, b) => a + b;\n');
+    fs.writeFileSync(
+      path.join(root, 'src', 'a.test.js'),
+      "const { add } = require('./a');\ntest('adds', () => expect(add(1, 2)).toBe(3));\n"
+    );
+    git(root, 'git add -A && git commit -q -m init');
+    git(root, 'git checkout -q -b feature');
+
+    fs.writeFileSync(
+      path.join(root, 'src', 'a.js'),
+      'exports.add = (a, b) => a + b;\nexports.sub = (a, b) => a - b;\n'
+    );
+    fs.writeFileSync(
+      path.join(root, 'src', 'a.test.js'),
+      "const { sub } = require('./a');\ntest('fails noisily', () => { console.error('FAILING_TEST_OUTPUT_MARKER'); expect(sub(5, 2)).toBe(999); });\n"
+    );
+
+    linkFixtureNodeModules(root);
+
+    const result = runCli(root, ['--quiet', 'true', '--base', 'main', '--mode', 'fast']);
+    const expectedLogRel = path.join('coverage', 'mo3ta-coverage-tests.log');
+    const logPath = path.join(root, expectedLogRel);
+
+    expect(result.status).toBe(1);
+    expect(result.stdout).not.toContain('FAILING_TEST_OUTPUT_MARKER');
+    expect(result.stderr).not.toContain('FAILING_TEST_OUTPUT_MARKER');
+    expect(result.stderr).toContain(expectedLogRel);
+    expect(result.stderr).toContain('see Jest output in:');
+
+    expect(fs.existsSync(logPath)).toBe(true);
+    const logContent = fs.readFileSync(logPath, 'utf8');
+    expect(logContent).toContain('FAILING_TEST_OUTPUT_MARKER');
+    expect(logContent).toContain('FAIL');
+  });
+
+  it('respects quiet in .mo3ta-coverage.json and lets --quiet false override it', () => {
+    git(root, 'git init -b main -q');
+    git(root, 'git config user.email test@example.com');
+    git(root, 'git config user.name Test');
+    fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'quiet-config-repo', private: true }, null, 2));
+    fs.mkdirSync(path.join(root, 'src'));
+    fs.writeFileSync(path.join(root, 'src', 'a.js'), 'exports.add = (a, b) => a + b;\n');
+    fs.writeFileSync(
+      path.join(root, 'src', 'a.test.js'),
+      "const { add } = require('./a');\ntest('adds', () => { console.log('CONFIG_QUIET_MARKER'); expect(add(1, 2)).toBe(3); });\n"
+    );
+    git(root, 'git add -A && git commit -q -m init');
+    fs.writeFileSync(path.join(root, '.mo3ta-coverage.json'), JSON.stringify({ quiet: true }, null, 2));
+
+    linkFixtureNodeModules(root);
+
+    const logPath = path.join(root, 'coverage', 'mo3ta-coverage-tests.log');
+    const fromConfig = runCli(root, ['--files', 'src/a.js', '--base', 'main', '--mode', 'fast']);
+    expect(fromConfig.status).toBe(0);
+    expect(fromConfig.stdout).not.toContain('CONFIG_QUIET_MARKER');
+    expect(fromConfig.stderr).not.toContain('CONFIG_QUIET_MARKER');
+    expect(fs.existsSync(logPath)).toBe(true);
+    expect(fs.readFileSync(logPath, 'utf8')).toContain('CONFIG_QUIET_MARKER');
+
+    fs.rmSync(logPath, { force: true });
+    const overridden = runCli(root, ['--files', 'src/a.js', '--base', 'main', '--mode', 'fast', '--quiet', 'false']);
+    expect(overridden.status).toBe(0);
+    expect(overridden.stdout + overridden.stderr).toContain('CONFIG_QUIET_MARKER');
+    expect(fs.existsSync(logPath)).toBe(false);
+  });
+
+  it('keeps --dryRun stdout clean and creates no test log file when --quiet is set', () => {
+    git(root, 'git init -b main -q');
+    git(root, 'git config user.email test@example.com');
+    git(root, 'git config user.name Test');
+    fs.mkdirSync(path.join(root, 'src'));
+    fs.writeFileSync(path.join(root, 'src', 'a.js'), 'module.exports = 1;\n');
+    fs.writeFileSync(path.join(root, 'src', 'a.test.js'), 'test("a", () => expect(1).toBe(1));\n');
+    git(root, 'git add -A && git commit -q -m init');
+
+    const result = runCli(root, ['--dryRun', 'true', '--quiet', '--files', 'src/a.js', '--base', 'main', '--mode', 'fast']);
+
+    expect(result.status).toBe(0);
+    expect(result.stdout.trim()).toBe('src/a.test.js');
+    expect(fs.existsSync(path.join(root, 'coverage', 'mo3ta-coverage-tests.log'))).toBe(false);
   });
 });

@@ -31,6 +31,15 @@ function writeConfig(config) {
   console.log(`Updated config: ${JSON.stringify(config, null, 2)}`);
 }
 
+function parseBooleanFlag(value, optionName) {
+  if (typeof value === 'boolean') return value;
+  const normalized = String(value).trim().toLowerCase();
+  if (normalized === 'true') return true;
+  if (normalized === 'false') return false;
+  console.error(`Invalid ${optionName}: ${value}. Expected true or false.`);
+  process.exit(1);
+}
+
 // commander accumulator for the repeatable `--jest` option: each occurrence is
 // appended, and a comma within one value splits it into separate flags. The
 // result stays in the order the user typed the flags.
@@ -67,6 +76,7 @@ program
   .addOption(new Option('--jest <value>', 'Extra Jest CLI flag, e.g. --maxWorkers=2 (repeatable or comma-separated)').argParser(collectJest))
   .option('--dryRun <bool>', 'Print the test files that would run (one per line) and exit, without running Jest or the coverage check', false)
   .option('--filter <regex>', 'Regex matched against the final list of selected spec files; only matching test files run. The full list and the filtered list are both printed so you can validate the filter.')
+  .option('--quiet [bool]', 'Write Jest test execution output to a log file instead of the terminal', false)
   .enablePositionalOptions(); // used to allow using same options in subcommands
 
 // Usage help text (printed next to --help)
@@ -82,6 +92,7 @@ $ mo3ta-coverage --filesFrom changed.txt --base origin/main
 $ mo3ta-coverage --dryRun true --files src/a.js,src/b.ts --base main
 $ mo3ta-coverage --mode fast --showCovered true
 $ mo3ta-coverage --mode smart --base origin/main --ci true --ciReport coverage/report.md
+$ mo3ta-coverage --mode smart --base origin/main --quiet
 $ mo3ta-coverage --base origin/main --jest --maxWorkers=2 --jest --silent
 $ mo3ta-coverage --base origin/main --filter "src/__tests__/login"
 $ mo3ta-coverage config --mode smart --engine jest --depth 2
@@ -106,6 +117,7 @@ const configCommand = program
   .option('--fallback <policy>', 'Set default fallback policy when Jest discovery fails (error/native)')
   .addOption(new Option('--jest <value>', 'Set default extra Jest CLI flag, e.g. --maxWorkers=2 (repeatable or comma-separated)').argParser(collectJest))
   .option('--filter <regex>', 'Set default spec filter regex matched against the final selected spec files')
+  .option('--quiet [bool]', 'Set default quiet mode (write Jest test execution output to a log file instead of the terminal)')
   .action((opts) => {
     let config = readConfig();
 
@@ -186,6 +198,12 @@ const configCommand = program
       updated = true;
       console.log(`Default Jest flags set to: ${opts.jest.join(' ')}`);
     }
+
+    if (configCommand.getOptionValueSource('quiet') === 'cli') {
+      config.quiet = parseBooleanFlag(opts.quiet, 'quiet');
+      updated = true;
+      console.log(`Default quiet mode set to: ${config.quiet}`);
+    }
     if (updated) {
       writeConfig(config);
     } else {
@@ -208,6 +226,7 @@ program.action((opts) => {
   const discoveryWorkersFromCli = program.getOptionValueSource('discoveryWorkers') === 'cli';
   const fallbackFromCli = program.getOptionValueSource('fallback') === 'cli';
   const explainFromCli = program.getOptionValueSource('explain') === 'cli';
+  const quietFromCli = program.getOptionValueSource('quiet') === 'cli';
 
   // Use config base if not provided in CLI
   if (!options.base && config.base) {
@@ -275,6 +294,11 @@ program.action((opts) => {
     ? options.explain
     : (config.explain !== undefined && config.explain !== null ? config.explain : options.explain);
   options.explain = rawExplain === true || rawExplain === 'true';
+
+  const rawQuiet = quietFromCli
+    ? options.quiet
+    : (config.quiet !== undefined && config.quiet !== null ? config.quiet : options.quiet);
+  options.quiet = parseBooleanFlag(rawQuiet, 'quiet');
 
   if (options.mode === 'smart') {
     if (!depthFromCli && config.depth !== undefined) {
