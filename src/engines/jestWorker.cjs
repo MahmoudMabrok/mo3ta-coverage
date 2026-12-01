@@ -232,13 +232,27 @@ async function runDiscovery(request) {
   const selectedConfigs = selectProjectConfigs(rawConfigs, argv, warnings);
   const configMs = performance.now() - configStart;
 
+  const realpathCache = new Map();
+  function toCanonicalPath(filePath) {
+    if (!filePath) return filePath;
+    if (realpathCache.has(filePath)) return realpathCache.get(filePath);
+    let canonical = path.resolve(filePath);
+    try {
+      canonical = fs.realpathSync(canonical);
+    } catch {
+      // File may not exist on disk; fall back to path.resolve.
+    }
+    realpathCache.set(filePath, canonical);
+    return canonical;
+  }
+
   // Normalize requested input files
   const normalizedInputs = [];
   const seenInputs = new Set();
   for (const inputFile of request.files || []) {
     const abs = path.resolve(realRoot, String(inputFile));
     const existsOnDisk = fs.existsSync(abs);
-    const realAbs = existsOnDisk ? fs.realpathSync(abs) : null;
+    const realAbs = existsOnDisk ? toCanonicalPath(abs) : null;
     const rel = toRepoRel(realRoot, realAbs || abs);
     if (seenInputs.has(rel)) continue;
     seenInputs.add(rel);
@@ -247,7 +261,9 @@ async function runDiscovery(request) {
       rel,
       abs,
       realAbs,
-      existsOnDisk
+      canonicalAbs: realAbs || toCanonicalPath(abs),
+      existsOnDisk,
+      startNodes: new Set()
     });
   }
 
@@ -258,9 +274,23 @@ async function runDiscovery(request) {
   }
 
   const seenInAnyProject = new Set();
-  const projects = [];
+  const projectRecords = [];
   const projectMatchMap = new Map();
   const globalTestsSet = new Set();
+
+  // Unified reverse dependency graph across all selected Jest projects so
+  // cross-project / cross-lib dependencies in monorepos are traversed seamlessly.
+  const unifiedGraph = new Map();
+  const testFileToProjects = new Map();
+
+  function addTestOwnership(canonicalTestAbs, projectIdx) {
+    let owners = testFileToProjects.get(canonicalTestAbs);
+    if (!owners) {
+      owners = new Set();
+      testFileToProjects.set(canonicalTestAbs, owners);
+    }
+    owners.add(projectIdx);
+  }
 
   let hasteMapMs = 0;
   let resolveMs = 0;
@@ -295,17 +325,32 @@ async function runDiscovery(request) {
         : context.hasteFS.getAllFiles();
       totalFileCount += allProjectFiles.length;
 
-      const modules = allProjectFiles.map(file => ({
-        file,
-        dependencies: resolver.resolve(file, { skipNodeResolution: projectConfig.skipNodeResolution })
-      }));
+      const modules = allProjectFiles.map(file => {
+        const canonicalFile = toCanonicalPath(file);
+        if (searchSource.isTestFilePath(file)) {
+          addTestOwnership(canonicalFile, projectIdx);
+        }
+        const rawDeps = resolver.resolve(file, { skipNodeResolution: projectConfig.skipNodeResolution });
+        return {
+          file: canonicalFile,
+          dependencies: rawDeps.map(toCanonicalPath)
+        };
+      });
       resolveMs += performance.now() - resolveStart;
 
       const graphStart = performance.now();
-      const graph = buildReverseGraph(modules);
+      const projectGraph = buildReverseGraph(modules);
+      for (const [dep, importers] of projectGraph.entries()) {
+        let unifiedImporters = unifiedGraph.get(dep);
+        if (!unifiedImporters) {
+          unifiedImporters = new Set();
+          unifiedGraph.set(dep, unifiedImporters);
+        }
+        for (const importer of importers) {
+          unifiedImporters.add(importer);
+        }
+      }
       graphMs += performance.now() - graphStart;
-
-      const projectMatchedTests = new Set();
 
       for (const entry of normalizedInputs) {
         let matchedAbs = null;
@@ -321,62 +366,26 @@ async function runDiscovery(request) {
 
         seenInAnyProject.add(entry.rel);
 
-        let targetAbs = matchedAbs;
         if (jest.isSnapshotPath(matchedAbs)) {
           const resolvedTest = snapshotResolver.resolveTestPath(matchedAbs);
-          if (resolvedTest) {
-            targetAbs = resolvedTest;
+          if (resolvedTest && (context.hasteFS.exists(resolvedTest) || fs.existsSync(resolvedTest))) {
+            const canonicalTest = toCanonicalPath(resolvedTest);
+            if (searchSource.isTestFilePath(resolvedTest)) {
+              addTestOwnership(canonicalTest, projectIdx);
+            }
+            entry.startNodes.add(canonicalTest);
           }
-        }
-
-        const bfsStart = performance.now();
-        const { distances, predecessors } = traverseReverseGraphWithPaths(graph, [targetAbs], maxDepth);
-        bfsMs += performance.now() - bfsStart;
-
-        const perSourceMap = sourceMatches.get(entry.rel);
-
-        for (const [reachedAbs, depth] of distances) {
-          if (!searchSource.isTestFilePath(reachedAbs)) {
-            continue;
-          }
-          // For snapshot files resolved to a test file, verify the test exists in HasteFS or on disk
-          if (reachedAbs === targetAbs && targetAbs !== matchedAbs && !context.hasteFS.exists(reachedAbs) && !fs.existsSync(reachedAbs)) {
-            continue;
-          }
-
-          const testRel = toRepoRel(realRoot, reachedAbs);
-          globalTestsSet.add(testRel);
-          projectMatchedTests.add(testRel);
-
-          const chain = explain
-            ? reconstructPath(predecessors, reachedAbs).map(node => toRepoRel(realRoot, node))
-            : undefined;
-
-          const existingSource = perSourceMap.get(testRel);
-          if (!existingSource || depth < existingSource.depth) {
-            perSourceMap.set(testRel, { depth, path: chain });
-          }
-
-          const pmKey = `${projectIdx}::${entry.rel}::${testRel}`;
-          const existingPm = projectMatchMap.get(pmKey);
-          if (!existingPm || depth < existingPm.depth) {
-            projectMatchMap.set(pmKey, {
-              projectName,
-              projectRootDir,
-              source: entry.rel,
-              test: testRel,
-              depth,
-              ...(explain ? { path: chain } : {})
-            });
-          }
+        } else {
+          entry.startNodes.add(toCanonicalPath(matchedAbs));
         }
       }
 
-      projects.push({
+      projectRecords.push({
+        projectIdx,
         name: projectName,
         rootDir: projectRootDir,
         fileCount: allProjectFiles.length,
-        matchedTests: Array.from(projectMatchedTests).sort()
+        matchedTests: new Set()
       });
     } finally {
       if (context && context.hasteMap && typeof context.hasteMap.end === 'function') {
@@ -384,6 +393,74 @@ async function runDiscovery(request) {
       }
     }
   }
+
+  for (const entry of normalizedInputs) {
+    // Allow traversal when an input file lives outside every selected project's
+    // HasteFS roots (e.g. a shared lib without its own Jest project) as long as
+    // at least one project's files import it in the unified graph.
+    if (entry.startNodes.size === 0 && entry.existsOnDisk && unifiedGraph.has(entry.canonicalAbs)) {
+      seenInAnyProject.add(entry.rel);
+      entry.startNodes.add(entry.canonicalAbs);
+    }
+
+    if (entry.startNodes.size === 0) {
+      continue;
+    }
+
+    const bfsStart = performance.now();
+    const { distances, predecessors } = traverseReverseGraphWithPaths(
+      unifiedGraph,
+      entry.startNodes,
+      maxDepth
+    );
+    bfsMs += performance.now() - bfsStart;
+
+    const perSourceMap = sourceMatches.get(entry.rel);
+
+    for (const [reachedAbs, depth] of distances) {
+      const owningProjects = testFileToProjects.get(reachedAbs);
+      if (!owningProjects || owningProjects.size === 0) {
+        continue;
+      }
+
+      const testRel = toRepoRel(realRoot, reachedAbs);
+      globalTestsSet.add(testRel);
+
+      const chain = explain
+        ? reconstructPath(predecessors, reachedAbs).map(node => toRepoRel(realRoot, node))
+        : undefined;
+
+      const existingSource = perSourceMap.get(testRel);
+      if (!existingSource || depth < existingSource.depth) {
+        perSourceMap.set(testRel, { depth, path: chain });
+      }
+
+      for (const projectIdx of owningProjects) {
+        const record = projectRecords[projectIdx];
+        record.matchedTests.add(testRel);
+
+        const pmKey = `${projectIdx}::${entry.rel}::${testRel}`;
+        const existingPm = projectMatchMap.get(pmKey);
+        if (!existingPm || depth < existingPm.depth) {
+          projectMatchMap.set(pmKey, {
+            projectName: record.name,
+            projectRootDir: record.rootDir,
+            source: entry.rel,
+            test: testRel,
+            depth,
+            ...(explain ? { path: chain } : {})
+          });
+        }
+      }
+    }
+  }
+
+  const projects = projectRecords.map(record => ({
+    name: record.name,
+    rootDir: record.rootDir,
+    fileCount: record.fileCount,
+    matchedTests: Array.from(record.matchedTests).sort()
+  }));
 
   for (const entry of normalizedInputs) {
     if (!seenInAnyProject.has(entry.rel)) {

@@ -564,6 +564,155 @@ describe('resolveJestPlan and jestWorker integration with Jest 30', () => {
     expect(unnamedPlan.warnings.some(w => w.includes('displayName'))).toBe(true);
   });
 
+  test('discovers cross-project monorepo tests across separate rootDir libs (barrel + moduleNameMapper + selectProjects)', () => {
+    const root = createJestFixture({
+      'jest.config.json': JSON.stringify({
+        projects: [
+          '<rootDir>/libs/purchase',
+          '<rootDir>/libs/core',
+          '<rootDir>/libs/admin'
+        ]
+      }),
+      'libs/purchase/jest.config.json': JSON.stringify({
+        displayName: 'purchase',
+        testEnvironment: 'node'
+      }),
+      'libs/purchase/src/pricing.js': 'exports.calcPrice = (n) => n * 2;\n',
+      'libs/purchase/src/index.js': 'module.exports = require("./pricing");\n',
+      'libs/purchase/src/pricing.test.js': 'const { calcPrice } = require("./pricing"); test("pricing", () => expect(calcPrice(2)).toBe(4));\n',
+      'libs/core/jest.config.json': JSON.stringify({
+        displayName: 'core',
+        testEnvironment: 'node',
+        moduleNameMapper: {
+          '^@myorg/purchase$': '<rootDir>/../purchase/src/index.js'
+        }
+      }),
+      'libs/core/src/checkout.js': 'const { calcPrice } = require("@myorg/purchase"); exports.checkout = (n) => calcPrice(n) + 1;\n',
+      'libs/core/src/checkout.test.js': 'const { checkout } = require("./checkout"); test("checkout", () => expect(checkout(2)).toBe(5));\n',
+      'libs/admin/jest.config.json': JSON.stringify({
+        displayName: 'admin',
+        testEnvironment: 'node'
+      }),
+      'libs/admin/src/dashboard.test.js': 'test("admin", () => expect(true).toBe(true));\n'
+    });
+
+    // Depth 2: pricing.js -> index.js -> checkout.js (doesn't reach checkout.test.js at depth 3)
+    const d2Plan = resolveJestPlan({
+      root,
+      files: ['libs/purchase/src/pricing.js'],
+      depth: 2
+    });
+    expect(d2Plan.testsToRun).toEqual(['libs/purchase/src/pricing.test.js']);
+
+    // Depth 3: crosses from libs/purchase through barrel index.js into libs/core
+    const d3Plan = resolveJestPlan({
+      root,
+      files: ['libs/purchase/src/pricing.js'],
+      depth: 3,
+      explain: true
+    });
+    expect(d3Plan.testsToRun).toEqual([
+      'libs/core/src/checkout.test.js',
+      'libs/purchase/src/pricing.test.js'
+    ]);
+    expect(d3Plan.jestArgs).toEqual([
+      '--passWithNoTests',
+      '--coverageReporters=lcovonly',
+      '--coverage',
+      '--runTestsByPath',
+      'libs/core/src/checkout.test.js',
+      'libs/purchase/src/pricing.test.js',
+      '--selectProjects',
+      'purchase',
+      'core'
+    ]);
+    expect(d3Plan.explanation).toEqual(
+      expect.arrayContaining([
+        {
+          source: 'libs/purchase/src/pricing.js',
+          test: 'libs/core/src/checkout.test.js',
+          depth: 3,
+          path: [
+            'libs/purchase/src/pricing.js',
+            'libs/purchase/src/index.js',
+            'libs/core/src/checkout.js',
+            'libs/core/src/checkout.test.js'
+          ],
+          projectName: 'core'
+        },
+        {
+          source: 'libs/purchase/src/pricing.js',
+          test: 'libs/purchase/src/pricing.test.js',
+          depth: 1,
+          path: [
+            'libs/purchase/src/pricing.js',
+            'libs/purchase/src/pricing.test.js'
+          ],
+          projectName: 'purchase'
+        }
+      ])
+    );
+
+    // Execute Jest with the generated jestArgs to confirm both projects run and pass
+    const jestBin = resolveJestBinary(root);
+    const runOutput = execFileSync(
+      process.execPath,
+      [jestBin, ...d3Plan.jestArgs, '--watchAll=false', '--watchman=false', '--runInBand'],
+      { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' }
+    );
+    expect(runOutput).toBeDefined();
+  });
+
+  test('discovers cross-project tests through workspace package symlinks and libs without their own Jest project', () => {
+    const root = createJestFixture({
+      'jest.config.json': JSON.stringify({
+        projects: [
+          '<rootDir>/libs/purchase',
+          '<rootDir>/libs/core'
+        ]
+      }),
+      'libs/purchase/package.json': JSON.stringify({
+        name: '@myorg/purchase',
+        main: './src/index.js'
+      }),
+      'libs/purchase/jest.config.json': JSON.stringify({
+        displayName: 'purchase',
+        testEnvironment: 'node'
+      }),
+      'libs/purchase/src/pricing.js': 'exports.calcPrice = (n) => n * 3;\n',
+      'libs/purchase/src/index.js': 'module.exports = require("./pricing");\n',
+      'libs/shared/util.js': 'exports.tag = (v) => `v:${v}`;\n',
+      'libs/core/jest.config.json': JSON.stringify({
+        displayName: 'core',
+        testEnvironment: 'node'
+      }),
+      'libs/core/src/order.js': 'const { calcPrice } = require("@myorg/purchase"); const { tag } = require("../../shared/util"); exports.order = (n) => tag(calcPrice(n));\n',
+      'libs/core/src/order.test.js': 'const { order } = require("./order"); test("order", () => expect(order(2)).toBe("v:6"));\n'
+    });
+
+    // Simulate a workspace symlink: node_modules/@myorg/purchase -> ../../libs/purchase
+    const scopeDir = path.join(root, 'node_modules', '@myorg');
+    fs.mkdirSync(scopeDir, { recursive: true });
+    fs.symlinkSync(path.join(root, 'libs', 'purchase'), path.join(scopeDir, 'purchase'), 'dir');
+
+    const symlinkPlan = resolveJestPlan({
+      root,
+      files: ['libs/purchase/src/pricing.js'],
+      depth: 4
+    });
+    expect(symlinkPlan.testsToRun).toEqual(['libs/core/src/order.test.js']);
+    expect(symlinkPlan.warnings).toEqual([]);
+
+    // Shared file lives outside every Jest project's rootDir, yet libs/core imports it
+    const sharedPlan = resolveJestPlan({
+      root,
+      files: ['libs/shared/util.js'],
+      depth: 2
+    });
+    expect(sharedPlan.testsToRun).toEqual(['libs/core/src/order.test.js']);
+    expect(sharedPlan.warnings).toEqual([]);
+  });
+
   test('warns for missing on-disk files and HasteFS-excluded files', () => {
     const root = createJestFixture({
       'jest.config.json': JSON.stringify({
