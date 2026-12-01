@@ -1,8 +1,6 @@
 import {
   separateSourceAndTestFiles,
-  findRelatedTestFilesBySource,
-  findTestFilesForSource,
-  findTestFilesByImport
+  findRelatedTestFilesBySource
 } from '../fileUtils.js';
 
 function normalizeFilterRegex(filterRegex, filter) {
@@ -28,8 +26,9 @@ function hasCoverageReportersFlag(jestArgs = []) {
 }
 
 /**
- * Resolves a test execution plan using the native naming-convention and
- * filesystem import-graph engine (`fast` and `smart` modes).
+ * Resolves a test execution plan for `fast` (changed spec files only, no
+ * source-to-test discovery) and `smart` (native naming-convention and
+ * filesystem import-graph engine).
  *
  * @param {{
  *   files: string[],
@@ -57,34 +56,21 @@ export function resolveNativePlan({
   const allTestFilesToRun = new Set(testFiles);
   const mappings = [];
 
-  sourceFiles.forEach(sourceFile => {
-    let relatedTests;
-    let matchType;
+  if (mode === 'smart') {
+    sourceFiles.forEach(sourceFile => {
+      const relatedTests = findRelatedTestFilesBySource(sourceFile, { maxDepth: depth, root });
+      const matchType = `naming + import graph, depth ≤ ${depth}`;
 
-    if (mode === 'smart') {
-      relatedTests = findRelatedTestFilesBySource(sourceFile, { maxDepth: depth, root });
-      matchType = `naming + import graph, depth ≤ ${depth}`;
-    } else {
-      relatedTests = findTestFilesForSource(sourceFile, root);
-      matchType = 'naming convention';
-
-      if (relatedTests.length === 0) {
-        relatedTests = findTestFilesByImport(sourceFile, root);
-        if (relatedTests.length > 0) {
-          matchType = 'import scan';
-        }
-      }
-    }
-
-    const filteredTests = applyFilter(relatedTests, activeFilter);
-    mappings.push({
-      source: sourceFile,
-      tests: filteredTests,
-      allTests: [...relatedTests],
-      matchType
+      const filteredTests = applyFilter(relatedTests, activeFilter);
+      mappings.push({
+        source: sourceFile,
+        tests: filteredTests,
+        allTests: [...relatedTests],
+        matchType
+      });
+      relatedTests.forEach(test => allTestFilesToRun.add(test));
     });
-    relatedTests.forEach(test => allTestFilesToRun.add(test));
-  });
+  }
 
   const allTestsToRun = Array.from(allTestFilesToRun);
   const testsToRun = applyFilter(allTestsToRun, activeFilter);

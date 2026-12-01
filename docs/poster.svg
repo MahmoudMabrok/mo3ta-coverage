@@ -57,9 +57,9 @@
       <rect x="72" y="330" width="460" height="196" rx="18" fill="#1a1c22" stroke="#2a2d35"/>
     </g>
     <text x="102" y="382" class="mono" font-size="15" letter-spacing="2.4" fill="#38bdf8">FAST</text>
-    <text x="102" y="425" class="bright" font-size="26" font-weight="700">Direct mapped tests</text>
-    <text x="102" y="461" class="muted" font-size="18">Naming convention + direct import scan.</text>
-    <text x="102" y="489" class="muted" font-size="18">No dependency traversal.</text>
+    <text x="102" y="425" class="bright" font-size="26" font-weight="700">Changed specs only</text>
+    <text x="102" y="461" class="muted" font-size="18">Runs only spec files changed in the diff.</text>
+    <text x="102" y="489" class="muted" font-size="18">No source-to-test discovery.</text>
     <text x="102" y="518" class="mono" font-size="15" fill="#7dd3fc">--mode fast</text>
 
     <!-- smart -->

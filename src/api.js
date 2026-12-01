@@ -148,7 +148,7 @@ function parseMode(explicit, configMode) {
     throw new Mo3taError(
       `Invalid mode: ${raw}. Expected one of: fast, smart, full.`,
       'INVALID_MODE',
-      'fast maps by filename and a direct import scan. smart adds a depth-limited reverse-import walk. full passes changed files to jest --findRelatedTests.'
+      'fast runs only changed spec files. smart uses filenames plus a depth-limited reverse-import walk. full passes changed files to jest --findRelatedTests.'
     );
   }
   return mode;
@@ -587,10 +587,12 @@ function summarizePlan(result) {
   const warningLines = Array.isArray(result.warnings) && result.warnings.length > 0
     ? result.warnings
     : (result.warning ? [result.warning] : []);
-  const mappingLines = result.mappings.slice(0, 30).map(mapping => {
-    if (mapping.tests.length === 0) return `- ${mapping.source} → no test file (${mapping.matchType})`;
-    return `- ${mapping.source} → ${mapping.tests.join(', ')} (${mapping.matchType})`;
-  });
+  const mappingLines = result.mode === 'fast'
+    ? result.testsToRun.slice(0, 30).map(testFile => `- ${testFile} (changed spec)`)
+    : result.mappings.slice(0, 30).map(mapping => {
+      if (mapping.tests.length === 0) return `- ${mapping.source} → no test file (${mapping.matchType})`;
+      return `- ${mapping.source} → ${mapping.tests.join(', ')} (${mapping.matchType})`;
+    });
   return [header, filterLine, fallbackLine, ...warningLines, ...mappingLines].filter(Boolean).join('\n');
 }
 
@@ -614,6 +616,17 @@ function summarizeCheck(result) {
     return lines.join('\n');
   }
 
+  if (result.testsFailed) {
+    const lines = [
+      'Jest tests failed. Stopping before changed-line coverage check.',
+      'Fix the failing tests and run check_changed_line_coverage again.'
+    ];
+    if (result.warnings && result.warnings.length > 0) {
+      lines.push(...result.warnings);
+    }
+    return lines.join('\n');
+  }
+
   const coverage = result.totals.coverage;
   const status = result.coveragePassed ? 'PASSED' : 'FAILED';
   const percent = coverage === null ? 'n/a' : `${coverage.toFixed(2)}%`;
@@ -628,9 +641,6 @@ function summarizeCheck(result) {
   }
   if (result.warnings && result.warnings.length > 0) {
     lines.push(...result.warnings);
-  }
-  if (result.testsFailed) {
-    lines.push('Jest reported failures. The line results below are from the lcov file it left behind.');
   }
   if (!result.runTests) {
     lines.push('Jest was not run (runTests: false). Results come from the existing lcov file.');
@@ -912,6 +922,41 @@ export function checkChangedLineCoverage(options = {}) {
   let jest = { ran: false, testsFailed: false, outputTail: '', outputTruncated: false };
   if (ctx.runTests) {
     jest = runJestCaptured(ctx, plan.jestArgs);
+    if (jest.testsFailed) {
+      const result = {
+        ok: false,
+        ...settingsView(ctx),
+        engine: plan.engine ?? ctx.engine,
+        requestedEngine: plan.requestedEngine ?? ctx.engine,
+        fallbackUsed: Boolean(plan.fallbackUsed),
+        runTests: true,
+        detection: selected.detection,
+        noChangedFiles: false,
+        testsFailed: true,
+        testsNotRunReason: null,
+        coveragePassed: null,
+        cliWouldExit: 1,
+        warnings: mergedWarnings,
+        ciReport: null,
+        filter: plan.filter,
+        mappings: plan.mappings.map(mapping => ({
+          source: mapping.source,
+          matchType: mapping.matchType,
+          tests: mapping.tests
+        })),
+        testsToRun: plan.testsToRun,
+        allTestsToRun: plan.allTestsToRun,
+        metrics: plan.metrics ?? null,
+        projects: plan.projects ?? null,
+        jestVersion: plan.jestVersion ?? null,
+        explanation: plan.explanation ?? null,
+        files: [],
+        totals: { changed: 0, covered: 0, uncovered: 0, coverage: null },
+        jest
+      };
+      result.summary = summarizeCheck(result);
+      return result;
+    }
   }
 
   let index;

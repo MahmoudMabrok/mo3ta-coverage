@@ -59,6 +59,7 @@ There is no lint/typecheck/format script. `npm run build` currently outputs
 | `src/engines/reverseGraph.test.js` | Unit tests for `reverseGraph.js`. |
 | `src/engines/jestEngine.test.js` | Unit and integration tests for `jestLoader.cjs`, `jestWorker.cjs`, and `jestEngine.js`. |
 | `scripts/benchmark-engines.mjs` | Standalone benchmark comparing `nativeEngine`, `jestEngine`, and `jest --findRelatedTests --listTests --json`. |
+| `skills/mo3ta-coverage/` | Agent Skill (`SKILL.md` and `REFERENCE.md`) installable via `npx skills add MahmoudMabrok/mo3ta-coverage`. |
 | `jest.config.json` | Jest config: `**/src/**/*.test.js`, node env, babel-jest transform. |
 | `.github/workflows/dependency-audit.yml` | Daily dependency security audit; opens/updates a tracked issue on findings. |
 | `.github/scripts/audit-open-issue.mjs` | Issue manager for the audit workflow (`gh` CLI). |
@@ -100,8 +101,8 @@ detection is skipped. Changed lines for those files are still computed against
 
 ### Modes
 
-- `fast`: naming-convention matches only (plus changed test files), with the
-  existing direct import-scan fallback. No dependency traversal.
+- `fast`: changed spec files only (no naming-convention lookup, no import scan,
+  no dependency traversal). Forces adding or updating tests alongside changes.
 - `smart` (default): naming-convention matches **plus** a reverse-dependency
   search over the import graph, limited by `--depth` (default `2`). Supports
   two discovery engines via `--engine`:

@@ -120,16 +120,17 @@ export function main(options) {
     }
 
     runRelatedTests(changedFiles, MODE, DEPTH, JEST_FLAGS, FILTER, engineOptions, { quiet: QUIET });
-    reportUncoveredChangedLines(changedFiles, LCOV_PATH, BASE_BRANCH, COVERAGE_LIMIT, SHOW_COVERED, CI, CI_REPORT_PATH);
 
     if (testsFailed) {
       if (lastTestLogPath) {
-        console.error(`\n❌ Finished with test failures (see Jest output in: ${lastTestLogPath}).`);
+        console.error(`\n❌ Stopping because tests failed (see Jest output in: ${lastTestLogPath}).`);
       } else {
-        console.error('\n❌ Finished with test failures (see Jest output above).');
+        console.error('\n❌ Stopping because tests failed (see Jest output above).');
       }
       exit(1);
     }
+
+    reportUncoveredChangedLines(changedFiles, LCOV_PATH, BASE_BRANCH, COVERAGE_LIMIT, SHOW_COVERED, CI, CI_REPORT_PATH);
   } catch (error) {
     console.error(`❌ ${error.message || error}`);
     if (error && error.hint) {
@@ -370,8 +371,7 @@ function runJest(jestArgs, { quiet = false, testLogPath = DEFAULT_TEST_LOG_PATH 
       execFileSync(process.execPath, [jestBin, ...jestArgs], { stdio: 'inherit' });
     }
   } catch (err) {
-    // Log and continue so the coverage report still runs and CI can
-    // surface it. `main` exits non-zero at the end when this happened.
+    // Mark failure so `main` stops immediately and skips the coverage check.
     testsFailed = true;
     console.error('❌ Tests failed:', err.message || err);
     if (logFileCreated) {
@@ -612,7 +612,11 @@ function runRelatedTests(files, mode, depth = 2, jestArgs = [], filter = null, e
 
   if (finalTestFiles.length === 0) {
     console.log('\n⚠️  No test files found to run.');
-    console.log('Consider creating test files for your changed source files.');
+    if (mode === 'fast') {
+      console.log('fast mode only runs changed spec files. Add or update a test file for your changes, or switch to --mode smart.');
+    } else {
+      console.log('Consider creating test files for your changed source files.');
+    }
     exit(0);
   }
 
@@ -635,7 +639,7 @@ function runRelatedTests(files, mode, depth = 2, jestArgs = [], filter = null, e
     console.log(`   Test files: ${finalTestFiles.length}`);
     console.log(`   Source files for coverage: ${sourceFiles.length}`);
   } else {
-    console.log(`\n📝 Test strategy: fast (Direct execution, no Jest dependency traversal)`);
+    console.log(`\n📝 Test strategy: fast (Changed spec files only, no test discovery)`);
     console.log(`   Test files: ${finalTestFiles.length}`);
     console.log(`   Source files detected: ${sourceFiles.length}`);
   }

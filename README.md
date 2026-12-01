@@ -432,7 +432,7 @@ stdout; the diagnostics (changed files, mode, depth) go to stderr.
 
 ## Modes & Engines
 
-- `fast`: Naming-convention matches only, plus a direct import-scan fallback. No dependency traversal.
+- `fast`: Runs only spec files that are in the current changes (no source-to-test discovery or dependency traversal). Encourages adding or updating tests alongside any code change.
 - `smart` (default): Naming-convention matches plus a reverse-import walk from each changed file, limited by `--depth` (default `2`). Supports two engines via `--engine`:
   - `native` (default): Uses `mo3ta-coverage`'s built-in, zero-dependency filesystem scan and regex import resolver.
   - `jest` (opt-in): Runs Jest's own HasteFS, `DependencyResolver`, `SearchSource`, and `SnapshotResolver` inside an isolated worker subprocess, then traverses the reverse graph up to `--depth`.
@@ -440,7 +440,7 @@ stdout; the diagnostics (changed files, mode, depth) go to stderr.
 
 | Mode + Engine | Discovery Mechanism | Traversal | Cold / Warm Speed | Jest-Specific Features | Best For |
 | --- | --- | --- | --- | --- | --- |
-| `fast` | Naming conventions + direct import scan | None | Fastest | None | Small suites or direct 1:1 spec layouts |
+| `fast` | Changed spec files only (no discovery) | None | Fastest | None | Enforcing new/updated tests with every change |
 | `smart` + `native` (default) | Naming + `tsconfig`/`jsconfig` + workspace `package.json` + regex import graph | Bounded (`--depth`) | Very fast cold & warm | None | Most JS/TS repos and monorepos |
 | `smart` + `jest` (opt-in) | Project-local Jest 29/30 HasteMap + `DependencyResolver` | Bounded (`--depth`) | Slower cold HasteMap, fast warm cache | Custom `resolver`, `moduleNameMapper`, `__mocks__`, RN extensions, `projects`, `.snap` | Repos relying on Jest-specific resolution or multi-project configs |
 | `full` | `jest --findRelatedTests` | Unbounded | Slower (full Jest graph) | Full Jest resolution | Intentional full-graph expansion |
@@ -734,8 +734,23 @@ claude mcp add mo3ta-coverage -- node /absolute/path/to/mo3ta-coverage/mcp/serve
 3. Maps source files to related test files via [src/engines/nativeEngine.js](src/engines/nativeEngine.js) and [src/fileUtils.js](src/fileUtils.js) (default), or [src/engines/jestEngine.js](src/engines/jestEngine.js) when `--engine jest` is selected.
    `smart` mode combines naming conventions with a reverse-import index
    and walks it up to `--depth` edges.
-4. Runs Jest in the selected mode from [src/cli.js](src/cli.js).
+4. Runs Jest in the selected mode from [src/cli.js](src/cli.js). If Jest tests fail, the flow stops immediately with exit code `1` before coverage analysis.
 5. Parses `lcov.info` and reports uncovered changed lines.
+
+## Agent Skill
+
+`mo3ta-coverage` includes an [Agent Skill](skills/mo3ta-coverage/SKILL.md) so coding agents (Claude Code, Codex, Cursor, Antigravity, and other [skills.sh](https://skills.sh)-compatible agents) know how to choose modes (`fast`, `smart`, `full`), pick engines (`native` vs `jest`), preview test plans, and close changed-line coverage gaps.
+
+Install the skill directly from GitHub:
+
+```sh
+npx skills add MahmoudMabrok/mo3ta-coverage
+```
+
+Skill files live in:
+
+- [`skills/mo3ta-coverage/SKILL.md`](skills/mo3ta-coverage/SKILL.md) — core workflow, mode selection, and common CLI/MCP usage.
+- [`skills/mo3ta-coverage/REFERENCE.md`](skills/mo3ta-coverage/REFERENCE.md) — full flag table, `.mo3ta-coverage.json` keys, MCP tools, GitHub Actions, and troubleshooting.
 
 ## Development
 

@@ -16,7 +16,7 @@ mo3ta-coverage --mode smart --base origin/main --limit 80
 
 | Mode / Engine | What Jest Receives | Traversal | Cold / Warm Discovery | Best For |
 |---------------|--------------------|-----------|-----------------------|----------|
-| `fast` | naming-mapped test files (+ direct import fallback) | none | fastest | small/predictable suites |
+| `fast` | changed spec files only (no discovery) | none | fastest | enforcing new/updated tests with every change |
 | `smart` + `native` (default) | related test files (naming + regex reverse imports, depth ≤ 2) | bounded | fast cold & warm | most JS/TS & monorepo projects |
 | `smart` + `jest` (opt-in) | related test files (Jest HasteFS + DependencyResolver, depth ≤ 2) | bounded | slower cold HasteMap, fast warm cache | custom Jest resolvers, `moduleNameMapper`, `__mocks__`, RN extensions, multi-project & `.snap` |
 | `full` | changed source/test files via `--findRelatedTests` | unbounded | Jest full graph | intentional full-graph expansion |
@@ -113,7 +113,7 @@ Use `full` only if you explicitly want Jest to discover more tests through depen
 
 ## When To Use `fast`
 
-Use `fast` when you want the quickest direct execution of mapped tests and do not want source files added to the Jest argument list.
+Use `fast` when you want to run only the spec files changed in the current diff—with no source-to-test discovery—so every code change is encouraged to include new or updated tests.
 
 ## Summary
 

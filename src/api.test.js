@@ -146,11 +146,11 @@ describe('programmatic coverage API', () => {
     expect(empty.warning).toMatch(/was not used/);
   });
 
-  it('maps naming matches and the fast-mode import fallback', () => {
+  it('selects only changed spec files in fast mode without source-to-test discovery', () => {
     root = initRepo('mo3ta-map-');
     writeMathFeature(root);
 
-    const smart = mapRelatedTests({
+    const sourceOnly = mapRelatedTests({
       root,
       base: 'main',
       files: ['src/math.js', 'src/bare.js'],
@@ -158,16 +158,21 @@ describe('programmatic coverage API', () => {
       useConfig: false
     });
 
-    const math = smart.mappings.find(mapping => mapping.source === 'src/math.js');
-    const bare = smart.mappings.find(mapping => mapping.source === 'src/bare.js');
-    expect(math.matchType).toBe('naming convention');
-    expect(math.tests).toContain('src/math.test.js');
-    expect(bare.matchType).toBe('import scan');
-    expect(bare.tests).toEqual(['specs/custom-name.spec.js']);
-    expect(smart.testsToRun).toEqual(expect.arrayContaining([
-      'src/math.test.js',
-      'specs/custom-name.spec.js'
-    ]));
+    expect(sourceOnly.mappings).toEqual([]);
+    expect(sourceOnly.testsToRun).toEqual([]);
+    expect(sourceOnly.allTestsToRun).toEqual([]);
+
+    const withChangedSpec = mapRelatedTests({
+      root,
+      base: 'main',
+      files: ['src/math.js', 'src/bare.js', 'specs/custom-name.spec.js'],
+      mode: 'fast',
+      useConfig: false
+    });
+
+    expect(withChangedSpec.mappings).toEqual([]);
+    expect(withChangedSpec.testsToRun).toEqual(['specs/custom-name.spec.js']);
+    expect(withChangedSpec.summary).toContain('specs/custom-name.spec.js');
   });
 
   it('tells the caller that full mode cannot expand tests without Jest', () => {
@@ -504,12 +509,12 @@ describe('programmatic coverage API', () => {
 
     const fastOverride = mapRelatedTests({
       root,
-      files: ['src/math.js'],
+      files: ['src/math.js', 'src/math.test.js'],
       mode: 'fast'
     });
     expect(fastOverride.mode).toBe('fast');
     expect(fastOverride.engine).toBeNull();
-    expect(fastOverride.testsToRun).toContain('src/math.test.js');
+    expect(fastOverride.testsToRun).toEqual(['src/math.test.js']);
 
     const fallbackFromConfig = mapRelatedTests({
       root,
@@ -606,5 +611,36 @@ describe('programmatic coverage API', () => {
     expect(math.uncovered).toEqual(expect.arrayContaining([
       expect.objectContaining({ line: 5, text: '  return a - b;' })
     ]));
+  });
+
+  it('stops before coverage checking when Jest tests fail', () => {
+    root = initRepo('mo3ta-fail-stop-');
+    git(root, 'git checkout -q -b feature');
+    fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'fail-stop-repo', private: true }, null, 2));
+    fs.writeFileSync(path.join(root, 'src', 'math.js'), 'exports.add = (a, b) => a + b;\n');
+    fs.writeFileSync(path.join(root, 'src', 'math.test.js'), "const { add } = require('./math');\ntest('fails', () => expect(add(1, 2)).toBe(999));\n");
+    git(root, 'git add -A && git commit -q -m failing-test');
+    linkFixtureNodeModules(root);
+
+    const ciReportPath = path.join(root, 'coverage', 'mo3ta-coverage-report.md');
+    const result = checkChangedLineCoverage({
+      root,
+      base: 'main',
+      mode: 'fast',
+      ciReport: 'coverage/mo3ta-coverage-report.md',
+      useConfig: false
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.testsFailed).toBe(true);
+    expect(result.coveragePassed).toBeNull();
+    expect(result.cliWouldExit).toBe(1);
+    expect(result.files).toEqual([]);
+    expect(result.totals).toEqual({ changed: 0, covered: 0, uncovered: 0, coverage: null });
+    expect(result.ciReport).toBeNull();
+    expect(fs.existsSync(ciReportPath)).toBe(false);
+    expect(result.jest.ran).toBe(true);
+    expect(result.jest.testsFailed).toBe(true);
+    expect(result.summary).toContain('Stopping before changed-line coverage check');
   });
 });

@@ -278,7 +278,7 @@ test('stops a Jest run that exceeds timeoutMs', async () => {
       arguments: {
         root,
         base: 'main',
-        files: ['src/math.js'],
+        files: ['src/math.js', 'src/math.test.js'],
         mode: 'fast',
         useConfig: false,
         timeoutMs: 2000

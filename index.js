@@ -104,7 +104,7 @@ $ mo3ta-coverage config --mode smart --engine jest --depth 2
 $ mo3ta-coverage --version
 
 Modes:
-  fast   Naming-convention matches, plus a direct import-scan fallback.
+  fast   Runs only changed spec files (no source-to-test discovery).
   smart  Naming + reverse-import walk (native) or Jest HasteFS dependency graph (--engine jest), bounded by --depth (default 2).
   full   Passes changed files to "jest --findRelatedTests".
 

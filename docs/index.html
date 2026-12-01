@@ -47,6 +47,7 @@
         <a href="#use">Use it</a>
         <a href="#action">Action</a>
         <a href="#mcp">MCP</a>
+        <a href="#skill">Skill</a>
       </nav>
       <button class="theme-toggle" type="button" data-theme-toggle aria-pressed="false">Dark mode</button>
     </div>
@@ -64,7 +65,7 @@
         <a class="button ghost" href="https://mo3ta.top/">mo3ta.top</a>
       </div>
       <figure class="figure">
-        <img src="poster.png" width="1600" height="900" alt="Poster titled mo3ta-coverage. Tagline: Changed code. Related specs. Real coverage. Three modes: fast runs naming-convention matches plus a direct import scan; smart, the default, adds a reverse-import walk limited by --depth 2; full passes changed files to jest --findRelatedTests. Features: detect changed JS/TS files for all authors, run related tests, map specs by name and import graph, scan selected files, check changed-line coverage from lcov.info, fail below --limit, report uncovered changed lines, and work locally and in CI.">
+        <img src="poster.png" width="1600" height="900" alt="Poster titled mo3ta-coverage. Tagline: Changed code. Related specs. Real coverage. Three modes: fast runs only changed spec files with no discovery; smart, the default, runs naming-convention matches plus a reverse-import walk limited by --depth 2; full passes changed files to jest --findRelatedTests. Features: detect changed JS/TS files for all authors, run related tests, map specs by name and import graph, scan selected files, check changed-line coverage from lcov.info, fail below --limit, report uncovered changed lines, and work locally and in CI.">
         <figcaption>Modes and features. The sections below are the same behavior, with the commands to run it.</figcaption>
       </figure>
     </div>
@@ -105,8 +106,8 @@
         <div class="cards">
           <article class="card">
             <p class="eyebrow">fast</p>
-            <h3>Name, then a direct import</h3>
-            <p>Looks for <code>.test</code> and <code>.spec</code> files, <code>__tests__</code>, and a parallel <code>src/tests</code> layout. If the name misses, it scans test files that import the source directly.</p>
+            <h3>Changed specs only</h3>
+            <p>Runs only spec files that changed in the current diff, with no source-to-test discovery or traversal. Encourages adding or updating tests with every change.</p>
           </article>
           <article class="card default">
             <span class="badge">Default</span>
@@ -133,7 +134,7 @@
               <tr><th>Mode + Engine</th><th>Discovery</th><th>Traversal</th><th>Jest features</th></tr>
             </thead>
             <tbody>
-              <tr><td><code>fast</code></td><td>Naming + direct import fallback</td><td>None</td><td>None</td></tr>
+              <tr><td><code>fast</code></td><td>Changed spec files only (no discovery)</td><td>None</td><td>None</td></tr>
               <tr><td><code>smart</code> + <code>native</code> (default)</td><td>Naming + <code>tsconfig</code> + workspace + regex graph</td><td>Bounded (<code>--depth</code>)</td><td>None (zero-dependency)</td></tr>
               <tr><td><code>smart</code> + <code>jest</code> (opt-in)</td><td>Project-local Jest 29/30 HasteFS + <code>DependencyResolver</code></td><td>Bounded (<code>--depth</code>)</td><td><code>moduleNameMapper</code>, custom <code>resolver</code>, <code>__mocks__</code>, RN extensions, <code>projects</code>, <code>.snap</code></td></tr>
               <tr><td><code>full</code></td><td><code>jest --findRelatedTests</code></td><td>Unbounded</td><td>Full Jest graph</td></tr>
@@ -340,6 +341,21 @@ jobs:
           <pre id="cmd-claude">claude mcp add mo3ta-coverage -- npx -y --package mo3ta-coverage mo3ta-coverage-mcp</pre>
         </div>
         <p>The package name and the bin name differ, so <code>npx</code> needs <code>--package mo3ta-coverage</code>. From a checkout of this repo, <code>node mcp/server.js</code> starts the same server.</p>
+      </div>
+    </section>
+
+    <section id="skill">
+      <div class="wrap">
+        <h2>Agent Skill</h2>
+        <p class="section-intro">Install the bundled <code>mo3ta-coverage</code> Agent Skill so coding agents know how to choose modes (<code>fast</code>, <code>smart</code>, <code>full</code>), configure <code>--engine jest</code>, inspect uncovered changed lines, and fix coverage gaps automatically.</p>
+        <div class="terminal">
+          <header>
+            <span>shell</span>
+            <button class="copy" type="button" data-copy="cmd-skill">Copy</button>
+          </header>
+          <pre id="cmd-skill">npx skills add MahmoudMabrok/mo3ta-coverage</pre>
+        </div>
+        <p>Source files: <a href="https://github.com/MahmoudMabrok/mo3ta-coverage/blob/main/skills/mo3ta-coverage/SKILL.md"><code>skills/mo3ta-coverage/SKILL.md</code></a> and <a href="https://github.com/MahmoudMabrok/mo3ta-coverage/blob/main/skills/mo3ta-coverage/REFERENCE.md"><code>skills/mo3ta-coverage/REFERENCE.md</code></a>.</p>
       </div>
     </section>
   </main>

@@ -594,9 +594,13 @@ describe('dryRun', () => {
     expect(stdoutLines).toEqual(['src/example.test.js']);
   });
 
-  it('uses the import-scan fallback in fast mode when no naming match exists', () => {
-    runDryRun(['src/bare.js'], 'fast');
+  it('runs only changed spec files in fast mode without source-to-test discovery', () => {
+    runDryRun(['src/example.js', 'src/bare.js'], 'fast');
+    expect(stdoutLines).toEqual([]);
 
+    stdoutLines = [];
+    stderrLines = [];
+    runDryRun(['src/bare.js', 'specs/custom-name-bare.spec.js'], 'fast');
     expect(stdoutLines).toEqual(['specs/custom-name-bare.spec.js']);
   });
 

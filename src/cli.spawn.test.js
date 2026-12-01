@@ -75,7 +75,7 @@ describe('CLI process behavior', () => {
     fs.writeFileSync(path.join(root, 'src', 'a.test.js'), 'test("a", () => expect(1).toBe(1));\n');
     git(root, 'git add -A && git commit -q -m init');
 
-    const result = runCli(root, ['--dryRun', 'true', '--files', 'src/a.js', '--base', 'main', '--mode', 'fast', '--filter', 'does-not-match']);
+    const result = runCli(root, ['--dryRun', 'true', '--files', 'src/a.js,src/a.test.js', '--base', 'main', '--mode', 'fast', '--filter', 'does-not-match']);
 
     expect(result.status).toBe(0);
     expect(result.stdout).toBe('');
@@ -93,7 +93,7 @@ describe('CLI process behavior', () => {
     fs.writeFileSync(path.join(root, 'src', 'a.test.js'), 'test("a", () => expect(1).toBe(1));\n');
     git(root, 'git add -A && git commit -q -m init');
 
-    const result = runCli(root, ['--dryRun', 'true', '--files', 'src/a.js', '--base', 'main', '--mode', 'fast', '--filter', 'a\\.test\\.js']);
+    const result = runCli(root, ['--dryRun', 'true', '--files', 'src/a.js,src/a.test.js', '--base', 'main', '--mode', 'fast', '--filter', 'a\\.test\\.js']);
 
     expect(result.status).toBe(0);
     expect(result.stdout.trim()).toBe('src/a.test.js');
@@ -157,11 +157,29 @@ describe('CLI process behavior', () => {
     fs.writeFileSync(path.join(root, 'src', 'a.js'), 'module.exports = 1;\n');
     fs.writeFileSync(path.join(root, 'src', 'a.test.js'), 'test("a", () => expect(1).toBe(1));\n');
 
-    const result = runCli(root, ['--dryRun', 'true', '--files', 'src/a.js', '--base', 'main', '--mode', 'fast']);
+    const result = runCli(root, ['--dryRun', 'true', '--files', 'src/a.js', '--base', 'main', '--mode', 'smart']);
 
     expect(result.status).toBe(0);
     expect(result.stdout.trim()).toBe('src/a.test.js');
     expect(result.stderr).not.toMatch(/^src\/a\.test\.js$/m);
+  });
+
+  it('fast mode only selects changed spec files and ignores unchanged specs for changed sources', () => {
+    git(root, 'git init -b main -q');
+    git(root, 'git config user.email test@example.com');
+    git(root, 'git config user.name Test');
+    fs.mkdirSync(path.join(root, 'src'));
+    fs.writeFileSync(path.join(root, 'src', 'a.js'), 'module.exports = 1;\n');
+    fs.writeFileSync(path.join(root, 'src', 'a.test.js'), 'test("a", () => expect(1).toBe(1));\n');
+    git(root, 'git add -A && git commit -q -m init');
+
+    const sourceOnly = runCli(root, ['--dryRun', 'true', '--files', 'src/a.js', '--base', 'main', '--mode', 'fast']);
+    expect(sourceOnly.status).toBe(0);
+    expect(sourceOnly.stdout.trim()).toBe('');
+
+    const withSpec = runCli(root, ['--dryRun', 'true', '--files', 'src/a.js,src/a.test.js', '--base', 'main', '--mode', 'fast']);
+    expect(withSpec.status).toBe(0);
+    expect(withSpec.stdout.trim()).toBe('src/a.test.js');
   });
 
   it('exits 1 with the existing message when the directory is not a git repo', () => {
@@ -241,7 +259,7 @@ describe('CLI process behavior', () => {
     expect(cliOverride.stdout.trim()).toBe('src/a.test.js');
 
     // Saved engine: 'jest' is ignored when --mode fast is explicitly selected
-    const savedIgnoredInFast = runCli(root, ['--dryRun', 'true', '--files', 'src/a.js', '--base', 'main', '--mode', 'fast']);
+    const savedIgnoredInFast = runCli(root, ['--dryRun', 'true', '--files', 'src/a.js,src/a.test.js', '--base', 'main', '--mode', 'fast']);
     expect(savedIgnoredInFast.status).toBe(0);
     expect(savedIgnoredInFast.stdout.trim()).toBe('src/a.test.js');
 
@@ -449,6 +467,8 @@ describe('CLI process behavior', () => {
     expect(result.status).toBe(1);
     expect(result.stdout).not.toContain('FAILING_TEST_OUTPUT_MARKER');
     expect(result.stderr).not.toContain('FAILING_TEST_OUTPUT_MARKER');
+    expect(result.stdout).not.toContain('Checking coverage of changed lines');
+    expect(result.stdout).not.toContain('Overall coverage for all changed lines');
     expect(result.stderr).toContain(expectedLogRel);
     expect(result.stderr).toContain('see Jest output in:');
 
@@ -475,7 +495,7 @@ describe('CLI process behavior', () => {
     linkFixtureNodeModules(root);
 
     const logPath = path.join(root, 'coverage', 'mo3ta-coverage-tests.log');
-    const fromConfig = runCli(root, ['--files', 'src/a.js', '--base', 'main', '--mode', 'fast']);
+    const fromConfig = runCli(root, ['--files', 'src/a.js,src/a.test.js', '--base', 'main', '--mode', 'fast']);
     expect(fromConfig.status).toBe(0);
     expect(fromConfig.stdout).not.toContain('CONFIG_QUIET_MARKER');
     expect(fromConfig.stderr).not.toContain('CONFIG_QUIET_MARKER');
@@ -483,7 +503,7 @@ describe('CLI process behavior', () => {
     expect(fs.readFileSync(logPath, 'utf8')).toContain('CONFIG_QUIET_MARKER');
 
     fs.rmSync(logPath, { force: true });
-    const overridden = runCli(root, ['--files', 'src/a.js', '--base', 'main', '--mode', 'fast', '--quiet', 'false']);
+    const overridden = runCli(root, ['--files', 'src/a.js,src/a.test.js', '--base', 'main', '--mode', 'fast', '--quiet', 'false']);
     expect(overridden.status).toBe(0);
     expect(overridden.stdout + overridden.stderr).toContain('CONFIG_QUIET_MARKER');
     expect(fs.existsSync(logPath)).toBe(false);
@@ -498,7 +518,7 @@ describe('CLI process behavior', () => {
     fs.writeFileSync(path.join(root, 'src', 'a.test.js'), 'test("a", () => expect(1).toBe(1));\n');
     git(root, 'git add -A && git commit -q -m init');
 
-    const result = runCli(root, ['--dryRun', 'true', '--quiet', '--files', 'src/a.js', '--base', 'main', '--mode', 'fast']);
+    const result = runCli(root, ['--dryRun', 'true', '--quiet', '--files', 'src/a.js,src/a.test.js', '--base', 'main', '--mode', 'fast']);
 
     expect(result.status).toBe(0);
     expect(result.stdout.trim()).toBe('src/a.test.js');

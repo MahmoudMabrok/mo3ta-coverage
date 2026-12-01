@@ -19,7 +19,7 @@ const filesFromField = z.string().optional().describe(
   'Newline-separated file list to scan, relative to root (for example the output of git diff --name-only).'
 );
 const modeField = z.string().optional().describe(
-  'Test selection mode: fast (filename plus a direct import scan), smart (filename plus a reverse-import walk, default), or full (jest --findRelatedTests).'
+  'Test selection mode: fast (only changed spec files, no discovery), smart (filename plus a reverse-import walk, default), or full (jest --findRelatedTests).'
 );
 const depthField = z.union([z.number(), z.string()]).optional().describe(
   'Smart-mode reverse-import depth, an integer from 1 to 10. 1 = tests that import the file. 2 (default) = also one intermediate module.'
@@ -123,7 +123,7 @@ export function createServer({ version = '0.0.0' } = {}) {
     'map_related_tests',
     {
       title: 'Map related tests',
-      description: 'Map changed source files to the test files fast, smart, or full mode would run. smart (default) uses filenames plus a depth-limited reverse-import walk (engine "native", default) or Jest\'s own HasteFS/DependencyResolver (engine "jest", supporting discoveryWorkers, explain, and fallback). full cannot list Jest\'s expanded set until tests actually run. Pass filter (a regex) to narrow the selected spec files to matching paths. Does not run Jest tests or read coverage.',
+      description: 'Map changed source files to the test files fast, smart, or full mode would run. fast runs only changed spec files (no source-to-test discovery). smart (default) uses filenames plus a depth-limited reverse-import walk (engine "native", default) or Jest\'s own HasteFS/DependencyResolver (engine "jest", supporting discoveryWorkers, explain, and fallback). full cannot list Jest\'s expanded set until tests actually run. Pass filter (a regex) to narrow the selected spec files to matching paths. Does not run Jest tests or read coverage.',
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,
